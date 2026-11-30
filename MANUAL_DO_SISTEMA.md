@@ -49,9 +49,9 @@ As páginas de gestão usam as políticas `ManagerOrAdmin`; faturamento usa `Fin
 | Detalhe do projeto | `/Boards/Details/{id}` | Participantes | Kanban, tabela ou Gantt; detalhes de cada tarefa. |
 | Operações do projeto | `/BoardOperations/Index?id={id}` | Gestor do projeto | Colunas, WIP, aprovações, substituições, espelhos, dependências e ações em massa. |
 | Importação | `/BoardOperations/Import?id={id}` | Gestor do projeto | Prévia e importação de `.xlsx` ou `.csv`. |
-| Cronograma | `/Schedule` | Gestão | Visão corporativa de projetos, tarefas, marcos e vínculos. |
-| Central de gestão | `/Planning` | Gestão | Riscos, capacidade, prazos, baseline, modelos e recorrências. |
-| Equipe | `/Management` | Gestão | Capacidade semanal e visão da equipe. |
+| Cronograma de entregas | `/Schedule` | Gestão | Linha do tempo no menu Projetos, com caminho crítico e vínculos em uma seção recolhida. |
+| Painel de gestão | `/Management` | Gestão | Tela inicial de gestores e administradores. Mostra capacidade, atrasos, bloqueios e entregas no prazo. |
+| Planejamento avançado | `/Planning` | Gestão | Calendário, plano de referência, vínculos, modelos e recorrências. Acesso pelo Painel de gestão. |
 | Faturamento | `/Billing` | Gestão | Contratos, aprovação de horas e faturas. |
 | Indicadores | `/Reports` | Gestão | Indicadores filtráveis e exportação Excel. |
 | Painel executivo | `/Executive` | Gestão | Carga, custo, margem e desempenho. |
@@ -140,8 +140,8 @@ flowchart TD
 1. Crie ou atualize o projeto, as datas, orçamento e saúde.
 2. Configure colunas, limites WIP e aprovação em **Operações do projeto**.
 3. Crie/importe demandas, defina responsável, datas, estimativas e dependências.
-4. Acompanhe alertas de prazo, bloqueios, capacidade e caminho crítico na **Central de gestão**.
-5. Capture uma baseline antes de alterações relevantes de escopo ou cronograma.
+4. Acompanhe capacidade, atrasos e bloqueios no **Painel de gestão**. Clique no colaborador para ver suas tarefas.
+5. Quando precisar comparar o plano aprovado com o atual, capture um plano de referência em **Planejamento avançado**.
 6. Use ações em massa para alterar responsável, status, prazo ou prioridade de várias tarefas.
 
 ### Gestão financeira
@@ -152,9 +152,13 @@ flowchart TD
 4. Atualize o ciclo da fatura: `draft`, `issued`, `paid` ou `cancelled`.
 5. Consulte Indicadores e Painel Executivo para custo, receita faturada e margem.
 
-## 7. Planejamento corporativo
+## 7. Painel de gestão e planejamento corporativo
 
-A **Central de gestão** reúne informações de várias áreas e permite filtrar por equipe, projeto e período.
+O **Painel de gestão** abre na semana atual. Use os filtros de período e projeto e, para administradores, de equipe. Os cartões mostram sobrecarga, atrasos, bloqueios e entregas no prazo. O cálculo de entregas no prazo considera tarefas com prazo concluídas no período.
+
+Ao clicar em uma pessoa, o painel mostra suas tarefas atribuídas e não arquivadas, agrupadas por projeto e sem o recorte aplicado no painel. As tarefas abrem diretamente no projeto de origem. O ajuste de capacidade semanal fica no detalhe do colaborador.
+
+O link **Planejamento avançado** dá acesso às ferramentas de uso eventual.
 
 | Recurso | Como funciona |
 |---|---|
@@ -167,7 +171,7 @@ A **Central de gestão** reúne informações de várias áreas e permite filtra
 
 As regras de recorrência são persistidas no banco e executadas pelo job privado `pulseboard-recurring-tasks` a cada 15 minutos quando a extensão `pg_cron` está disponível no Supabase. A geração é idempotente: cada ocorrência possui uma chave única, respeita fuso, etapa configurada, data final e limite de ocorrências. Antes de ativar recorrências em produção, a operação deve confirmar que esse job está agendado e concluindo com êxito; a aplicação web não deve executar um segundo agendador.
 
-O cronograma corporativo combina projetos, tarefas, marcos e dependências. O caminho crítico é calculado a partir da duração e das relações de predecessão, para destacar a sequência que mais afeta o prazo total.
+Em **Projetos → Cronograma de entregas**, consulte a linha do tempo por projeto, responsável e situação. Alterne entre **Semana** e **Mês** e use **Hoje** para voltar à data atual. Expanda ou recolha um projeto na grade lateral. Clique no título ou na barra de uma tarefa para abri-la no quadro. Expanda **Caminho crítico e vínculos** para consultar dependências entre projetos e destacar ou filtrar o caminho crítico. O cálculo usa a duração estimada e as dependências entre tarefas do projeto.
 
 ## 8. Comunicação, anexos e notificações
 
@@ -209,7 +213,7 @@ As entidades abaixo são as principais. O esquema completo, gatilhos e política
 | Projetos e tarefas | `boards`, `tasks`, `task_collaborators`, `task_checklists`, `task_dependencies`, `task_followers`, `task_field_history`, `task_field_mirrors` |
 | Execução e comunicação | `task_assignments`, `task_comments`, `task_comment_attachments`, `task_mentions`, `task_files`, `activity_log`, `notifications`, `notification_preferences` |
 | Governança | `task_approval_steps`, `approval_delegations`, `automations` |
-| Planejamento | `project_milestones`, `project_baselines`, `portfolio_dependencies`, `task_templates`, `recurring_task_rules` |
+| Planejamento | `project_baselines`, `portfolio_dependencies`, `task_templates`, `recurring_task_rules` |
 | Financeiro | `time_logs`, `client_contracts`, `billing_invoices`, `billing_invoice_items` |
 
 Funções SQL relevantes: `create_task_atomic`, `update_task_atomic`, `move_task_atomic`, `archive_task`, `restore_task`, `handoff_task`, `respond_task_assignment`, `review_task`, `decide_task_approval`, `bulk_manage_tasks`, `capture_project_baseline`, `add_portfolio_dependency`, `generate_billing_invoice` e `search_workspace`.

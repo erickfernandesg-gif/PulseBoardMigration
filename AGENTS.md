@@ -1,6 +1,6 @@
 # PulseBoard — instruções do repositório
 
-O PulseBoard é uma aplicação ASP.NET Core MVC com Razor, JavaScript e Supabase. A entrada padrão é `/Work`. O código, os projetos .NET e as definições SQL determinam o comportamento atual.
+O PulseBoard é uma aplicação ASP.NET Core MVC com Razor, JavaScript e Supabase. A entrada `/` direciona gestores e administradores para `/Management` e os demais usuários para `/Work`. O código, os projetos .NET e as definições SQL determinam o comportamento atual.
 
 ## Ao iniciar uma tarefa
 

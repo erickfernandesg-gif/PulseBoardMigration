@@ -13,7 +13,7 @@ namespace PulseBoardMigration.Controllers
             _logger = logger;
         }
 
-        public IActionResult Index() => RedirectToAction("Index", "Work");
+        public IActionResult Index() => RedirectToAction("Index", "Dashboard");
 
         public IActionResult Privacy()
         {

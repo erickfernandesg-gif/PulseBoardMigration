@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using PulseBoardMigration.Services;
 using PulseBoardMigration.Security;
+using System.Globalization;
 using System.Security.Claims;
 
 namespace PulseBoardMigration.Controllers;
@@ -13,26 +14,47 @@ public class ManagementController : Controller
 
     public ManagementController(WorkManagementService service) => _service = service;
 
-    public async Task<IActionResult> Index()
+    [HttpGet]
+    public async Task<IActionResult> Index(string? period, Guid? teamId, Guid? boardId, string? focus)
     {
         if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var userId)) return Unauthorized();
-        var model = await _service.GetManagementAsync(userId);
+        var model = await _service.GetManagementAsync(userId, period, teamId, boardId, focus);
         return model == null ? Forbid() : View(model);
     }
 
+    [HttpGet]
+    public async Task<IActionResult> Person(Guid id, string? period, Guid? teamId, Guid? boardId)
+    {
+        if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var actorId)) return Unauthorized();
+        var model = await _service.GetManagementPersonAsync(actorId, id);
+        if (model == null) return NotFound();
+        ViewData["ReturnPeriod"] = period;
+        ViewData["ReturnTeamId"] = teamId;
+        ViewData["ReturnBoardId"] = boardId;
+        return View(model);
+    }
+
     [HttpPost]
-    public async Task<IActionResult> SaveCapacity(Guid userId, decimal weeklyHours)
+    public async Task<IActionResult> SaveCapacity(Guid userId, string? weeklyHours, bool returnToPerson = false,
+        string? period = null, Guid? teamId = null, Guid? boardId = null)
     {
         if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var actorId)) return Unauthorized();
         try
         {
-            await _service.SaveWorkScheduleAsync(actorId, userId, (int)Math.Round(Math.Clamp(weeklyHours, 0, 168) * 60));
+            const NumberStyles hourFormat = NumberStyles.AllowDecimalPoint | NumberStyles.AllowLeadingSign;
+            if (!ModelState.IsValid ||
+                (!decimal.TryParse(weeklyHours, hourFormat, CultureInfo.InvariantCulture, out var hours) &&
+                 !decimal.TryParse(weeklyHours, hourFormat, CultureInfo.CurrentCulture, out hours)))
+                throw new InvalidOperationException("Informe uma capacidade semanal válida.");
+            await _service.SaveWorkScheduleAsync(actorId, userId, (int)Math.Round(Math.Clamp(hours, 0, 168) * 60));
             TempData["Success"] = "Capacidade semanal atualizada.";
         }
         catch (Exception exception)
         {
             TempData["Error"] = exception.Message;
         }
-        return RedirectToAction(nameof(Index));
+        return returnToPerson
+            ? RedirectToAction(nameof(Person), new { id = userId, period, teamId, boardId })
+            : RedirectToAction(nameof(Index), new { period, teamId, boardId });
     }
 }

@@ -5,15 +5,12 @@
     var groups = new[]
     {
         ("", new[] {
-            ("/Work", "house", "Início", "all")
+            ("/Management", "chart-no-axes-combined", "Painel de gestão", "manage"),
+            ("/Work", "house", canManage ? "Meu trabalho" : "Início", "all")
         }),
         ("PROJETOS", new[] {
             ("/Boards", "kanban-square", "Projetos", "all"),
             ("/Schedule", "calendar-range", "Cronograma de entregas", "manage")
-        }),
-        ("GESTÃO", new[] {
-            ("/Planning", "chart-no-axes-combined", "Central de gestão", "manage"),
-            ("/Management", "users-round", "Equipe", "manage")
         }),
         ("FINANCEIRO", new[] {
             ("/Billing", "badge-dollar-sign", "Faturamento", "manage"),
@@ -38,7 +35,8 @@
                 @if (!string.IsNullOrEmpty(group.Item1)) { <p class="sidebar-text mb-1 px-3 text-[10px] font-bold tracking-wider text-slate-400">@group.Item1</p> }
                 @foreach (var link in group.Item2.Where(link => link.Item4 == "all" || (link.Item4 == "manage" && canManage) || (link.Item4 == "admin" && isAdmin)))
                 {
-                    var active = path.StartsWith(link.Item1, StringComparison.OrdinalIgnoreCase);
+                    var active = path.StartsWith(link.Item1, StringComparison.OrdinalIgnoreCase) ||
+                        (link.Item1 == "/Management" && path.StartsWith("/Planning", StringComparison.OrdinalIgnoreCase));
                     <a href="@link.Item1" title="@link.Item3" class="flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold @(active ? "bg-indigo-50 text-indigo-700" : "text-slate-600 hover:bg-slate-50")">
                         <i data-lucide="@link.Item2" class="h-5 w-5 shrink-0"></i><span class="sidebar-text">@link.Item3</span>
                     </a>

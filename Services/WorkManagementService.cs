@@ -173,85 +173,150 @@ public class WorkManagementService
         });
     }
 
-    public async Task<ManagementViewModel?> GetManagementAsync(Guid userId)
+    public async Task<ManagementViewModel?> GetManagementAsync(Guid userId, string? period,
+        Guid? teamId, Guid? boardId, string? focus)
     {
         var client = await _clientFactory.CreateForCurrentUserAsync();
-        var currentResponse = await client.From<Profile>().Where(x => x.Id == userId).Get();
-        var current = currentResponse.Models.FirstOrDefault();
-        if (current?.Role is not ("manager" or "admin")) return null;
+        var current = await client.From<Profile>().Where(x => x.Id == userId).Single();
+        if (current is not { IsActive: true, Role: "manager" or "admin" }) return null;
 
-        var profiles = await client.From<Profile>().Get();
-        var teams = await client.From<Team>().Get();
-        var boards = await client.From<Board>().Get();
-        var tasks = await client.From<PulseTask>().Get();
-        var schedules = await client.From<WorkSchedule>().Get();
-        var assignments = await client.From<TaskAssignment>().Get();
-        var holidays = await client.From<CompanyHoliday>().Get();
-        var absences = await client.From<UserAbsence>().Get();
-        var activeTasks = tasks.Models.Where(x => x.ArchivedAt == null).ToList();
-        var visibleProfiles = current.Role == "admin"
-            ? profiles.Models.Where(x => x.IsActive).ToList()
-            : profiles.Models.Where(x => x.IsActive && x.TeamId == current.TeamId).ToList();
-        var visibleIds = visibleProfiles.Select(x => x.Id).ToHashSet();
+        var isAdmin = current.Role == "admin";
+        var profiles = (await client.From<Profile>().Get()).Models;
+        var teams = (await client.From<Team>().Get()).Models
+            .Where(team => isAdmin || team.Id == current.TeamId)
+            .OrderBy(team => team.Name).ToList();
+        var boards = (await client.From<Board>().Get()).Models.OrderBy(board => board.Name).ToList();
+        var schedules = (await client.From<WorkSchedule>().Get()).Models;
+        var holidays = (await client.From<CompanyHoliday>().Get()).Models;
+        var absences = (await client.From<UserAbsence>().Get()).Models;
+
+        teamId = isAdmin && teams.Any(team => team.Id == teamId) ? teamId : null;
+        boardId = boards.Any(board => board.Id == boardId) ? boardId : null;
+        var people = profiles.Where(person => CanManageProfile(current, person) &&
+            (!teamId.HasValue || person.TeamId == teamId)).ToList();
+        var personIds = people.Select(person => person.Id).ToHashSet();
+        var inactiveIds = profiles.Where(person => !person.IsActive &&
+            (isAdmin ? !teamId.HasValue || person.TeamId == teamId :
+                current.TeamId.HasValue && person.TeamId == current.TeamId))
+            .Select(person => person.Id).ToHashSet();
+        var projectTasks = await ReadManagementTasksAsync(client, boardId);
+        var visibleTasks = projectTasks
+            .Where(task => task.AssignedTo is Guid id
+                ? personIds.Contains(id) || inactiveIds.Contains(id)
+                : !teamId.HasValue).ToList();
 
         var today = DateTime.UtcNow.Date;
-        var weekStart = today.AddDays(-((int)today.DayOfWeek + 6) % 7);
-        var weekEnd = weekStart.AddDays(6);
-        var inactiveProfileIds = profiles.Models.Where(x => !x.IsActive).Select(x => x.Id).ToHashSet();
-        var visibleTasks = activeTasks.Where(x => !x.AssignedTo.HasValue || visibleIds.Contains(x.AssignedTo.Value) || inactiveProfileIds.Contains(x.AssignedTo.Value)).ToList();
-        var weekTasks = visibleTasks.Where(task => PlanningRules.OverlapsPeriod(task.StartDate, task.DueDate, weekStart, weekEnd)).ToList();
-        var weekTaskIds = weekTasks.Select(x => x.Id).ToHashSet();
-        var weekAssignments = assignments.Models.Where(x => weekTaskIds.Contains(x.TaskId)).ToList();
-        var effortTasks = WorkRules.LeafTasksForEffort(weekTasks);
-        var workloads = visibleProfiles.Select(person =>
+        period = period is "previous" or "next" ? period : "current";
+        var offset = period == "previous" ? -7 : period == "next" ? 7 : 0;
+        var from = today.AddDays(offset - ((int)today.DayOfWeek + 6) % 7);
+        var to = from.AddDays(6);
+        var open = visibleTasks.Where(task => task.Status != "done").ToList();
+        var scheduled = open.Where(task => PlanningRules.OverlapsPeriod(
+            task.StartDate ?? task.DueDate, task.DueDate ?? task.StartDate, from, to));
+        var effort = WorkRules.LeafTasksForEffort(projectTasks).Where(task => task.Status != "done")
+            .ToLookup(task => task.AssignedTo);
+        var periodWork = scheduled;
+        if (period == "current")
         {
-            var owned = weekTasks.Where(x => x.AssignedTo == person.Id).ToList();
-            var ownedEffort = effortTasks.Where(x => x.AssignedTo == person.Id).ToList();
-            var schedule = CurrentScheduleFor(person, schedules.Models, today);
-            var planned = (int)Math.Round(ownedEffort
-                .Where(x => x.Status != "done" && x.EstimatedMinutes > 0 && (x.StartDate.HasValue || x.DueDate.HasValue))
-                .Sum(x => PlanningRules.EstimatedMinutesInPeriod(x.EstimatedMinutes, x.StartDate, x.DueDate, weekStart, weekEnd)),
-                MidpointRounding.AwayFromZero);
-            var unplanned = ownedEffort.Count(x => x.Status != "done" &&
-                (x.EstimatedMinutes <= 0 || (!x.StartDate.HasValue && !x.DueDate.HasValue)));
-            return new ManagementPersonWorkload
-            {
-                UserId = person.Id,
-                Name = person.FullName ?? person.Email,
-                Email = person.Email,
-                WeeklyCapacityMinutes = schedule?.WeeklyCapacityMinutes ?? 2400,
-                EffectiveCapacityMinutes = EffectiveCapacityForPeriod(person, schedules.Models, holidays.Models, absences.Models, weekStart, weekEnd),
-                HasConfiguredCapacity = schedule != null,
-                PlannedMinutes = planned,
-                OpenTasks = owned.Count(x => x.Status != "done"),
-                OverdueTasks = owned.Count(x => x.Status != "done" && x.DueDate < today),
-                BlockedTasks = owned.Count(x => x.Status != "done" && x.IsBlocked),
-                PendingAssignments = weekAssignments.Count(x => x.ToUserId == person.Id && x.Status == "pending"),
-                UnplannedTasks = unplanned
-            };
-        }).OrderBy(x => x.Name).ToList();
+            periodWork = periodWork.UnionBy(open.Where(task => task.IsBlocked || task.DueDate < today), task => task.Id);
+        }
+        var owned = periodWork.ToLookup(task => task.AssignedTo);
+        var risks = owned.SelectMany(group => group).Where(task => task.IsBlocked || task.DueDate < today)
+            .OrderBy(task => task.DueDate ?? DateTime.MaxValue).ThenBy(task => task.Title).ToList();
+        var risksByPerson = risks.ToLookup(task => task.AssignedTo);
+        var deliveriesWithDueDate = visibleTasks.Where(task => task.Status == "done" &&
+            task.DueDate.HasValue && task.CompletedAt >= from && task.CompletedAt < to.AddDays(1)).ToList();
+        var onTime = deliveriesWithDueDate.Where(task => task.CompletedAt!.Value.Date <= task.DueDate!.Value.Date)
+            .OrderByDescending(task => task.CompletedAt).ToList();
+        focus = focus is "overloaded" or "overdue" or "blocked" or "on-time" ? focus : null;
 
         return new ManagementViewModel
         {
-            CurrentUser = current,
-            Profiles = visibleProfiles.OrderBy(x => x.FullName ?? x.Email).ToList(),
-            Teams = teams.Models.ToList(),
-            Boards = boards.Models.ToList(),
-            Tasks = weekTasks,
-            Schedules = schedules.Models.ToList(),
-            Assignments = weekAssignments,
-            Holidays = holidays.Models.ToList(),
-            Absences = absences.Models.ToList(),
-            PeriodStart = weekStart,
-            PeriodEnd = weekEnd,
-            Workloads = workloads,
-            OpenTasksWithoutPlanning = weekTasks.Count(x => x.Status != "done" && x.EstimatedMinutes <= 0),
-            OpenUnassignedTasks = weekTasks.Count(x => x.Status != "done" && !x.AssignedTo.HasValue),
-            OpenTasksAssignedToInactivePeople = weekTasks.Count(x => x.Status != "done" && x.AssignedTo.HasValue && inactiveProfileIds.Contains(x.AssignedTo.Value)),
-            UndatedBacklogTasks = visibleTasks.Count(x => x.Status != "done" && !x.StartDate.HasValue && !x.DueDate.HasValue),
-            PeopleWithoutConfiguredCapacity = workloads.Count(x => !x.HasConfiguredCapacity),
-            OverloadedPeople = workloads.Count(x => x.PlannedMinutes > x.EffectiveCapacityMinutes)
+            IsAdmin = isAdmin,
+            Profiles = profiles,
+            Teams = teams,
+            Boards = boards,
+            TeamId = teamId,
+            BoardId = boardId,
+            Period = period,
+            Focus = focus,
+            PeriodStart = from,
+            PeriodEnd = to,
+            Today = today,
+            OverdueCount = risks.Count(task => task.DueDate < today),
+            BlockedCount = risks.Count(task => task.IsBlocked),
+            OnTimeCount = onTime.Count,
+            DeliveriesWithDueDate = deliveriesWithDueDate.Count,
+            AttentionTasks = focus switch
+            {
+                "overdue" => risks.Where(task => task.DueDate < today).ToList(),
+                "blocked" => risks.Where(task => task.IsBlocked).ToList(),
+                "on-time" => onTime,
+                _ => risks.Take(8).ToList()
+            },
+            Workloads = people.Select(person => new ManagementPersonWorkload
+            {
+                UserId = person.Id,
+                Name = string.IsNullOrWhiteSpace(person.FullName) ? person.Email : person.FullName,
+                EffectiveCapacityMinutes = EffectiveCapacityForPeriod(person, schedules, holidays, absences, from, to),
+                HasConfiguredCapacity = CurrentScheduleFor(person, schedules, from) != null,
+                PlannedMinutes = (int)Math.Round(effort[person.Id].Sum(task => PlanningRules.EstimatedMinutesInPeriod(
+                    task.EstimatedMinutes, task.StartDate, task.DueDate, from, to)), MidpointRounding.AwayFromZero),
+                OpenTasks = owned[person.Id].Count(),
+                OverdueTasks = risksByPerson[person.Id].Count(task => task.DueDate < today),
+                BlockedTasks = risksByPerson[person.Id].Count(task => task.IsBlocked)
+            }).OrderByDescending(person => person.IsOverloaded)
+              .ThenByDescending(person => person.UtilizationPercent)
+              .ThenBy(person => person.Name).ToList()
         };
+    }
+
+    public async Task<ManagementPersonViewModel?> GetManagementPersonAsync(Guid actorId, Guid personId)
+    {
+        var client = await _clientFactory.CreateForCurrentUserAsync();
+        var actor = (await client.From<Profile>().Where(profile => profile.Id == actorId).Get()).Models.FirstOrDefault();
+        var person = (await client.From<Profile>().Where(profile => profile.Id == personId).Get()).Models.FirstOrDefault();
+        if (actor == null || person == null || !CanManageProfile(actor, person)) return null;
+
+        var today = DateTime.UtcNow.Date;
+        var schedules = (await client.From<WorkSchedule>().Get()).Models;
+        var schedule = CurrentScheduleFor(person, schedules, today);
+        return new ManagementPersonViewModel
+        {
+            Person = person,
+            Today = today,
+            Boards = (await client.From<Board>().Get()).Models,
+            Tasks = await ReadManagementTasksAsync(client, personId: personId),
+            WeeklyCapacityMinutes = schedule?.WeeklyCapacityMinutes ?? 2400,
+            HasPersonalCapacity = schedule?.UserId == personId
+        };
+    }
+
+    private static bool CanManageProfile(Profile actor, Profile person) =>
+        actor.IsActive && person.IsActive && (actor.Role == "admin" ||
+            actor.Role == "manager" && actor.TeamId.HasValue && actor.TeamId == person.TeamId);
+
+    private static async Task<List<PulseTask>> ReadManagementTasksAsync(
+        Supabase.Client client, Guid? boardId = null, Guid? personId = null)
+    {
+        const int pageSize = 250;
+        var tasks = new List<PulseTask>();
+        Guid? lastId = null;
+        while (true)
+        {
+            var query = client.From<PulseTask>()
+                .Filter("archived_at", Postgrest.Constants.Operator.Is, "null")
+                .Order("id", Postgrest.Constants.Ordering.Ascending)
+                .Limit(pageSize);
+            if (boardId.HasValue) query = query.Where(task => task.BoardId == boardId.Value);
+            if (personId.HasValue) query = query.Where(task => task.AssignedTo == personId.Value);
+            if (lastId.HasValue) query = query.Filter("id", Postgrest.Constants.Operator.GreaterThan, lastId.Value.ToString());
+            var page = (await query.Get()).Models;
+            if (page.Count == 0) return tasks;
+            tasks.AddRange(page);
+            if (page.Count < pageSize) return tasks;
+            lastId = page[^1].Id;
+        }
     }
 
     public async Task SaveWorkScheduleAsync(Guid actorId, Guid userId, int weeklyCapacityMinutes)
@@ -260,8 +325,7 @@ public class WorkManagementService
         var profiles = await client.From<Profile>().Get();
         var actor = profiles.Models.FirstOrDefault(x => x.Id == actorId);
         var target = profiles.Models.FirstOrDefault(x => x.Id == userId);
-        if (actor == null || target == null || !target.IsActive ||
-            (actor.Role != "admin" && (actor.Role != "manager" || actor.TeamId == null || actor.TeamId != target.TeamId)))
+        if (actor == null || target == null || !CanManageProfile(actor, target))
             throw new InvalidOperationException("Você só pode alterar a capacidade de pessoas ativas da sua equipe.");
         var today = DateTime.UtcNow.Date;
         var response = await client.From<WorkSchedule>()
@@ -293,7 +357,8 @@ public class WorkManagementService
     private static WorkSchedule? CurrentScheduleFor(Profile person, IReadOnlyCollection<WorkSchedule> schedules, DateTime day) =>
         schedules.Where(x => x.UserId == person.Id && x.ValidFrom.Date <= day && (!x.ValidTo.HasValue || x.ValidTo.Value.Date >= day))
             .OrderByDescending(x => x.ValidFrom).FirstOrDefault()
-        ?? schedules.Where(x => x.TeamId == person.TeamId && x.ValidFrom.Date <= day && (!x.ValidTo.HasValue || x.ValidTo.Value.Date >= day))
+        ?? schedules.Where(x => x.UserId == null && person.TeamId.HasValue && x.TeamId == person.TeamId &&
+            x.ValidFrom.Date <= day && (!x.ValidTo.HasValue || x.ValidTo.Value.Date >= day))
             .OrderByDescending(x => x.ValidFrom).FirstOrDefault();
 
     private static int EffectiveCapacityForPeriod(Profile person, IReadOnlyCollection<WorkSchedule> schedules,
@@ -323,11 +388,9 @@ public class WorkManagementService
         var rangeStart = (from ?? DateTime.UtcNow.Date.AddDays(-7)).Date;
         var rangeEnd = (to ?? rangeStart.AddDays(90)).Date;
         if (rangeEnd <= rangeStart) rangeEnd = rangeStart.AddDays(30);
-        var totalDays = Math.Max(1, (rangeEnd - rangeStart).TotalDays);
         var tasks = await client.From<PulseTask>().Get();
         var boards = await client.From<Board>().Get();
         var profiles = await client.From<Profile>().Get();
-        var milestones = await client.From<ProjectMilestone>().Get();
         var portfolioDependencies = await client.From<PortfolioDependency>().Get();
         var dependencies = await client.From<TaskDependency>().Get();
         var criticalIds = boards.Models.SelectMany(board =>
@@ -347,8 +410,6 @@ public class WorkManagementService
                 var start = (task.StartDate ?? task.DueDate ?? rangeStart).Date;
                 var end = (task.DueDate ?? task.StartDate ?? start).Date;
                 if (end < start) end = start;
-                var clippedStart = start < rangeStart ? rangeStart : start;
-                var clippedEnd = end > rangeEnd ? rangeEnd : end;
                 return new ScheduleRow
                 {
                     TaskId = task.Id,
@@ -360,8 +421,6 @@ public class WorkManagementService
                     Status = task.Status,
                     Start = start,
                     End = end,
-                    LeftPercent = Math.Clamp((decimal)((clippedStart - rangeStart).TotalDays / totalDays * 100), 0, 100),
-                    WidthPercent = Math.Clamp((decimal)(((clippedEnd - clippedStart).TotalDays + 1) / totalDays * 100), 0.7m, 100),
                     IsOverdue = task.Status != "done" && end < DateTime.UtcNow.Date,
                     IsBlocked = task.IsBlocked,
                     IsCritical = criticalIds.Contains(task.Id)
@@ -377,22 +436,8 @@ public class WorkManagementService
             To = rangeEnd,
             Rows = rows,
             Boards = boards.Models.ToList(),
-            Milestones = milestones.Models.Where(x => x.DueDate >= rangeStart && x.DueDate <= rangeEnd).ToList(),
             PortfolioDependencies = portfolioDependencies.Models.ToList()
         };
-    }
-
-    public async Task AddMilestoneAsync(Guid boardId, string title, DateTime dueDate)
-    {
-        var client = await _clientFactory.CreateForCurrentUserAsync();
-        await client.From<ProjectMilestone>().Insert(new ProjectMilestone
-        {
-            BoardId = boardId,
-            Title = title.Trim(),
-            DueDate = dueDate.Date,
-            Status = "planned",
-            CreatedAt = DateTime.UtcNow
-        });
     }
 
     public async Task AddDependencyAsync(Guid taskId, Guid dependsOnTaskId)

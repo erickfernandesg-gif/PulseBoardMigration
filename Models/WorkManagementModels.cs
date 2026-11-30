@@ -65,17 +65,6 @@ public class TaskDependency : BaseModel
     [Column("created_at")] public DateTime CreatedAt { get; set; }
 }
 
-[Table("project_milestones")]
-public class ProjectMilestone : BaseModel
-{
-    [PrimaryKey("id", false)] public Guid Id { get; set; }
-    [Column("board_id")] public Guid BoardId { get; set; }
-    [Column("title")] public string Title { get; set; } = string.Empty;
-    [Column("due_date")] public DateTime DueDate { get; set; }
-    [Column("status")] public string Status { get; set; } = "planned";
-    [Column("created_at")] public DateTime CreatedAt { get; set; }
-}
-
 [Table("work_schedules")]
 public class WorkSchedule : BaseModel
 {
@@ -351,45 +340,50 @@ public class MyWorkViewModel
 
 public class ManagementViewModel
 {
-    public Profile CurrentUser { get; set; } = new();
+    public bool IsAdmin { get; set; }
     public List<Profile> Profiles { get; set; } = new();
     public List<Team> Teams { get; set; } = new();
     public List<Board> Boards { get; set; } = new();
-    public List<PulseTask> Tasks { get; set; } = new();
-    public List<WorkSchedule> Schedules { get; set; } = new();
-    public List<TaskAssignment> Assignments { get; set; } = new();
-    public List<CompanyHoliday> Holidays { get; set; } = new();
-    public List<UserAbsence> Absences { get; set; } = new();
-    public List<PerformancePersonMetric> Performance { get; set; } = new();
     public List<ManagementPersonWorkload> Workloads { get; set; } = new();
+    public IReadOnlyList<PulseTask> AttentionTasks { get; set; } = Array.Empty<PulseTask>();
+    public Guid? TeamId { get; set; }
+    public Guid? BoardId { get; set; }
+    public string Period { get; set; } = "current";
+    public string? Focus { get; set; }
     public DateTime PeriodStart { get; set; }
     public DateTime PeriodEnd { get; set; }
-    public int OpenTasksWithoutPlanning { get; set; }
-    public int OpenUnassignedTasks { get; set; }
-    public int OpenTasksAssignedToInactivePeople { get; set; }
-    public int UndatedBacklogTasks { get; set; }
-    public int PeopleWithoutConfiguredCapacity { get; set; }
-    public int OverloadedPeople { get; set; }
+    public DateTime Today { get; set; }
+    public int OverdueCount { get; set; }
+    public int BlockedCount { get; set; }
+    public int OnTimeCount { get; set; }
+    public int DeliveriesWithDueDate { get; set; }
+    public int OverloadedPeople => Workloads.Count(person => person.IsOverloaded);
 }
 
 public class ManagementPersonWorkload
 {
     public Guid UserId { get; set; }
     public string Name { get; set; } = string.Empty;
-    public string? Email { get; set; }
-    public int WeeklyCapacityMinutes { get; set; }
     public int EffectiveCapacityMinutes { get; set; }
     public bool HasConfiguredCapacity { get; set; }
     public int PlannedMinutes { get; set; }
     public int OpenTasks { get; set; }
     public int OverdueTasks { get; set; }
     public int BlockedTasks { get; set; }
-    public int PendingAssignments { get; set; }
-    public int UnplannedTasks { get; set; }
+    public bool IsOverloaded => PlannedMinutes > EffectiveCapacityMinutes;
     public decimal UtilizationPercent => EffectiveCapacityMinutes <= 0
         ? (PlannedMinutes > 0 ? 100 : 0)
         : PlannedMinutes * 100m / EffectiveCapacityMinutes;
-    public int AvailableMinutes => Math.Max(0, EffectiveCapacityMinutes - PlannedMinutes);
+}
+
+public class ManagementPersonViewModel
+{
+    public Profile Person { get; set; } = new();
+    public List<Board> Boards { get; set; } = new();
+    public IReadOnlyList<PulseTask> Tasks { get; set; } = Array.Empty<PulseTask>();
+    public DateTime Today { get; set; }
+    public int WeeklyCapacityMinutes { get; set; }
+    public bool HasPersonalCapacity { get; set; }
 }
 
 public class ScheduleRow
@@ -403,8 +397,6 @@ public class ScheduleRow
     public string Status { get; set; } = string.Empty;
     public DateTime Start { get; set; }
     public DateTime End { get; set; }
-    public decimal LeftPercent { get; set; }
-    public decimal WidthPercent { get; set; }
     public bool IsOverdue { get; set; }
     public bool IsBlocked { get; set; }
     public bool IsCritical { get; set; }
@@ -415,7 +407,6 @@ public class CompanyScheduleViewModel
     public DateTime From { get; set; }
     public DateTime To { get; set; }
     public List<ScheduleRow> Rows { get; set; } = new();
-    public List<ProjectMilestone> Milestones { get; set; } = new();
     public List<Board> Boards { get; set; } = new();
     public List<PortfolioDependency> PortfolioDependencies { get; set; } = new();
     public Board? Board(Guid id) => Boards.FirstOrDefault(x => x.Id == id);

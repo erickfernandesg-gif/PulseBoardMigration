@@ -60,3 +60,109 @@ body {
 .kanban-column-body::-webkit-scrollbar-thumb:hover {
   background-color: #64748b;
 }
+
+#scheduleAdvanced:not([open]) ~ * [data-schedule-advanced-label] {
+  display: none;
+}
+
+.schedule-scale-button {
+  color: #475569;
+}
+
+.schedule-scale-button[aria-pressed="true"] {
+  background: #fff;
+  color: #4338ca;
+  box-shadow: 0 1px 3px rgb(15 23 42 / 12%);
+}
+
+.schedule-chart {
+  height: clamp(26rem, 62vh, 48rem);
+  --dhx-gantt-font-family: ui-sans-serif, system-ui, sans-serif;
+  --dhx-gantt-base-colors-primary: #4f46e5;
+  --dhx-gantt-base-colors-border: #e2e8f0;
+  --dhx-gantt-base-colors-border-light: #f1f5f9;
+  --dhx-gantt-scale-background: #f8fafc;
+  --dhx-gantt-scale-color: #475569;
+  --dhx-gantt-task-border-radius: 5px;
+}
+
+.schedule-chart .gantt_tree_content {
+  display: inline-flex;
+  flex-direction: column;
+  justify-content: center;
+  min-width: 0;
+  height: 100%;
+  flex: 1;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+
+.schedule-task-link,
+.schedule-project-title,
+.schedule-assignee {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.schedule-task-link,
+.schedule-project-title {
+  color: #0f172a;
+  font-weight: 600;
+}
+
+.schedule-task-link:hover,
+.schedule-task-link:focus-visible {
+  color: #4338ca;
+  text-decoration: underline;
+}
+
+.schedule-assignee {
+  margin-top: 2px;
+  color: #64748b;
+  font-size: 11px;
+}
+
+.schedule-chart .schedule-project-row {
+  background-color: #f5f7fc;
+}
+
+.schedule-chart .schedule-bar-project {
+  --dhx-gantt-task-background: #a5b4fc;
+  --dhx-gantt-task-border: #a5b4fc;
+}
+
+.schedule-chart .gantt_task_line:not(.schedule-bar-project) {
+  cursor: pointer;
+  --dhx-gantt-task-border: transparent;
+}
+
+.schedule-chart .schedule-bar-planned { --dhx-gantt-task-background: #6366f1; }
+.schedule-chart .schedule-bar-done { --dhx-gantt-task-background: #059669; }
+.schedule-chart .schedule-bar-overdue { --dhx-gantt-task-background: #e11d48; }
+.schedule-chart .schedule-bar-blocked { --dhx-gantt-task-background: #f59e0b; }
+.schedule-chart .schedule-bar-critical { --dhx-gantt-task-background: #c026d3; }
+
+.schedule-bar-tooltip {
+  display: block;
+  height: 100%;
+}
+
+.schedule-chart .schedule-today-marker {
+  position: absolute;
+  inset-block: 0;
+  z-index: 3;
+  width: 1px;
+  background-color: #2563eb;
+  pointer-events: none;
+}
+
+.schedule-chart .schedule-today-marker span {
+  display: inline-block;
+  padding: 2px 5px;
+  border-radius: 0 4px 4px 0;
+  background-color: #2563eb;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 600;
+}

@@ -16,19 +16,4 @@ public class ScheduleController : Controller
     {
         return View(await _service.GetCompanyScheduleAsync(from, to));
     }
-
-    [HttpPost]
-    public async Task<IActionResult> AddMilestone(Guid boardId, string title, DateTime dueDate)
-    {
-        if (boardId == Guid.Empty || string.IsNullOrWhiteSpace(title))
-        {
-            TempData["Error"] = "Preencha os dados do marco.";
-        }
-        else
-        {
-            await _service.AddMilestoneAsync(boardId, title, dueDate);
-            TempData["Success"] = "Marco adicionado ao cronograma.";
-        }
-        return RedirectToAction(nameof(Index));
-    }
 }

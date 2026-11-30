@@ -1,0 +1,80 @@
+@model ManagementPersonViewModel
+@using System.Globalization
+@{
+    var personName = string.IsNullOrWhiteSpace(Model.Person.FullName) ? Model.Person.Email : Model.Person.FullName;
+    ViewData["Title"] = $"Tarefas de {personName}";
+    var period = ViewData["ReturnPeriod"] as string;
+    var teamId = ViewData["ReturnTeamId"] as Guid?;
+    var boardId = ViewData["ReturnBoardId"] as Guid?;
+    var boards = Model.Boards.ToDictionary(board => board.Id);
+    var projects = Model.Tasks.GroupBy(task => task.BoardId)
+        .OrderBy(group => boards.GetValueOrDefault(group.Key)?.Name).ToList();
+    var taskCount = Model.Tasks.Count;
+}
+
+<div class="mb-6">
+    <a asp-action="Index" asp-route-period="@period" asp-route-teamId="@teamId" asp-route-boardId="@boardId"
+       class="mb-4 inline-flex items-center gap-2 text-sm font-semibold text-indigo-700 hover:underline">
+        <i data-lucide="arrow-left" class="size-4" aria-hidden="true"></i> Painel de gestão
+    </a>
+    <div class="flex flex-wrap items-start justify-between gap-4 rounded-2xl bg-gradient-to-br from-slate-950 to-indigo-950 px-6 py-7 text-white sm:px-8">
+        <div>
+            <h1 class="break-words text-3xl font-bold tracking-tight">@personName</h1>
+            <p class="mt-2 text-sm text-indigo-100">@taskCount @(taskCount == 1 ? "tarefa atribuída" : "tarefas atribuídas") · @projects.Count @(projects.Count == 1 ? "projeto" : "projetos")</p>
+        </div>
+        <details class="rounded-lg border border-white/25 p-3">
+            <summary class="cursor-pointer text-sm font-semibold">Capacidade semanal</summary>
+            <form asp-action="SaveCapacity" method="post" class="mt-3 flex flex-wrap items-end gap-2">
+                <input type="hidden" name="userId" value="@Model.Person.Id" />
+                <input type="hidden" name="returnToPerson" value="true" />
+                <input type="hidden" name="period" value="@period" />
+                <input type="hidden" name="teamId" value="@teamId" />
+                <input type="hidden" name="boardId" value="@boardId" />
+                <label class="text-xs font-semibold text-indigo-100">Horas por semana
+                    <input type="number" name="weeklyHours" min="0" max="168" step="any" required
+                           value="@((Model.WeeklyCapacityMinutes / 60m).ToString("0.######", CultureInfo.InvariantCulture))" class="field mt-1 !w-28 text-slate-900" />
+                </label>
+                <button type="submit" class="rounded-lg bg-indigo-600 px-4 py-2.5 text-xs font-semibold text-white hover:bg-indigo-500">Salvar</button>
+            </form>
+            @if (!Model.HasPersonalCapacity)
+            {
+                <p class="mt-2 text-xs text-indigo-100">Valor herdado da equipe ou do padrão do sistema.</p>
+            }
+        </details>
+    </div>
+</div>
+
+@foreach (var project in projects)
+{
+    var board = boards.GetValueOrDefault(project.Key);
+    var tasks = project.OrderBy(task => task.Status == "done")
+        .ThenBy(task => task.Status == "done" ? DateTime.MaxValue : task.DueDate ?? DateTime.MaxValue)
+        .ThenByDescending(task => task.CompletedAt).ThenBy(task => task.Title);
+    <section aria-labelledby="project-@project.Key" class="mb-5 overflow-hidden rounded-xl border border-slate-200 bg-white">
+        <h2 id="project-@project.Key" class="border-b border-slate-100 px-5 py-4 text-lg font-bold">@(board?.Name ?? "Projeto")</h2>
+        <ul class="divide-y divide-slate-100">
+            @foreach (var task in tasks)
+            {
+                var done = task.Status == "done";
+                var status = done ? "Concluída" : board?.Settings.FirstOrDefault(column => column.Id == task.Status)?.Title ?? "Em aberto";
+                <li>
+                    <a asp-controller="Boards" asp-action="Details" asp-route-id="@task.BoardId" asp-route-taskId="@task.Id"
+                       class="flex flex-wrap items-center justify-between gap-3 px-5 py-3 hover:bg-slate-50">
+                        <span class="flex min-w-0 flex-wrap items-center gap-2">
+                            <strong class="break-words text-sm text-slate-900">@task.Title</strong>
+                            <span class="rounded-md px-2 py-1 text-xs font-semibold @(done ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-700")">@status</span>
+                            @if (!done && task.DueDate < Model.Today) { <span class="rounded-md bg-rose-50 px-2 py-1 text-xs font-semibold text-rose-700">Atrasada</span> }
+                            @if (!done && task.IsBlocked) { <span class="rounded-md bg-amber-50 px-2 py-1 text-xs font-semibold text-amber-800">Bloqueada</span> }
+                        </span>
+                        <span class="text-xs text-slate-600">@(task.DueDate is DateTime due ? $"Prazo {due:dd/MM/yyyy}" : "Sem prazo")</span>
+                    </a>
+                </li>
+            }
+        </ul>
+    </section>
+}
+
+@if (projects.Count == 0)
+{
+    <p class="rounded-xl border border-slate-200 bg-white p-6 text-sm text-slate-600">Nenhuma tarefa atribuída a este colaborador nos projetos que você pode consultar.</p>
+}

@@ -22,7 +22,7 @@ public class AuthController : Controller
     {
         if (User.Identity?.IsAuthenticated == true)
         {
-            return RedirectToAction("Index", "Work");
+            return RedirectToAction("Index", "Dashboard");
         }
 
         ViewData["ReturnUrl"] = returnUrl;
@@ -68,7 +68,7 @@ public class AuthController : Controller
 
                 return Url.IsLocalUrl(returnUrl)
                     ? LocalRedirect(returnUrl!)
-                    : RedirectToAction("Index", "Work");
+                    : RedirectToAction("Index", "Dashboard");
             }
         }
         catch (UnauthorizedAccessException exception)

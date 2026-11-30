@@ -1,59 +1,170 @@
-@model PulseBoardMigration.Models.ManagementViewModel
+@model ManagementViewModel
+@using System.Globalization
 @{
-    ViewData["Title"] = "Equipe";
-    var today = Model.PeriodStart;
+    ViewData["Title"] = "Painel de gestão";
+    var boards = Model.Boards.ToDictionary(board => board.Id);
+    var profiles = Model.Profiles.ToDictionary(person => person.Id);
+    var people = Model.Focus == "overloaded" ? Model.Workloads.Where(person => person.IsOverloaded) : Model.Workloads;
+    var attentionTitle = Model.Focus switch
+    {
+        "overdue" => "Tarefas atrasadas",
+        "blocked" => "Tarefas bloqueadas",
+        "on-time" => "Entregas no prazo",
+        _ => "Precisa de atenção"
+    };
+    var information = Model.BoardId.HasValue
+        ? "A carga mostra as tarefas do projeto selecionado. A capacidade continua sendo a disponibilidade total da pessoa."
+        : "A carga soma as estimativas programadas no período. A capacidade desconta feriados e ausências aprovadas.";
+    var onTimeRate = Model.DeliveriesWithDueDate == 0 ? "Sem entregas com prazo" :
+        $"{Model.OnTimeCount * 100m / Model.DeliveriesWithDueDate:0}% das entregas com prazo";
+    string Hours(int minutes) => (minutes / 60m).ToString("0.#") + " h";
+    var cards = new[]
+    {
+        (Key: "overloaded", Icon: "users-round", Label: "Pessoas sobrecarregadas", Value: Model.OverloadedPeople, Detail: "Carga acima da capacidade", Color: "bg-violet-50 text-violet-700", Anchor: "equipe"),
+        (Key: "overdue", Icon: "calendar-clock", Label: "Tarefas atrasadas", Value: Model.OverdueCount, Detail: "Prazo vencido", Color: "bg-rose-50 text-rose-700", Anchor: "atencao"),
+        (Key: "blocked", Icon: "circle-alert", Label: "Tarefas bloqueadas", Value: Model.BlockedCount, Detail: "Aguardam resolução", Color: "bg-amber-50 text-amber-800", Anchor: "atencao"),
+        (Key: "on-time", Icon: "circle-check", Label: "Entregas no prazo", Value: Model.OnTimeCount, Detail: onTimeRate, Color: "bg-emerald-50 text-emerald-700", Anchor: "atencao")
+    };
 }
 
-<header class="mb-5 rounded-2xl bg-slate-900 p-5 text-white sm:p-7">
-    <p class="text-xs font-bold uppercase tracking-widest text-indigo-300">Gestão operacional</p>
-    <h1 class="mt-1 text-3xl font-bold">Equipe nesta semana</h1>
-    <p class="mt-2 max-w-3xl text-sm text-slate-300">Equilibre a capacidade disponível de @Model.PeriodStart.ToString("dd/MM") a @Model.PeriodEnd.ToString("dd/MM"). Esta tela usa estimativas e prazos; não mede horas apontadas nem faturamento.</p>
+<header class="mb-6 flex flex-wrap items-end justify-between gap-4 rounded-2xl bg-gradient-to-br from-slate-950 to-indigo-950 px-6 py-7 text-white sm:px-8">
+    <div>
+        <h1 class="text-3xl font-bold tracking-tight">Painel de gestão</h1>
+        <p class="mt-2 text-sm text-indigo-100">Carga da equipe e entregas de @Model.PeriodStart.ToString("dd/MM/yyyy") a @Model.PeriodEnd.ToString("dd/MM/yyyy")</p>
+    </div>
+    <a asp-controller="Planning" asp-action="Index" class="inline-flex items-center gap-2 rounded-lg border border-white/25 px-3 py-2 text-xs font-semibold text-white hover:bg-white/10">
+        <i data-lucide="sliders-horizontal" class="size-4" aria-hidden="true"></i> Planejamento avançado
+    </a>
 </header>
 
-<nav class="mb-5 flex overflow-x-auto rounded-xl border bg-white p-1 text-sm font-bold" aria-label="Rotinas relacionadas">
-    <a href="/Planning" class="whitespace-nowrap rounded-lg px-4 py-2 text-slate-600 hover:bg-slate-50">Planejamento e portfólio</a>
-    <a href="/Management" class="whitespace-nowrap rounded-lg bg-slate-900 px-4 py-2 text-white">Equipe nesta semana</a>
-    <a href="/Schedule" class="whitespace-nowrap rounded-lg px-4 py-2 text-slate-600 hover:bg-slate-50">Cronograma</a>
-    <a href="/Reports" class="whitespace-nowrap rounded-lg px-4 py-2 text-slate-600 hover:bg-slate-50">Horas realizadas</a>
-</nav>
+<form method="get" asp-action="Index" aria-label="Filtros do painel" class="mb-6 flex flex-wrap items-end gap-3 rounded-xl border border-slate-200 bg-white p-4">
+    <label class="min-w-40 flex-1 text-xs font-semibold text-slate-600">Período
+        <select name="period" class="field mt-1">
+            <option value="current" selected="@(Model.Period == "current")">Esta semana</option>
+            <option value="previous" selected="@(Model.Period == "previous")">Semana passada</option>
+            <option value="next" selected="@(Model.Period == "next")">Próxima semana</option>
+        </select>
+    </label>
+    @if (Model.IsAdmin)
+    {
+        <label class="min-w-40 flex-1 text-xs font-semibold text-slate-600">Equipe
+            <select name="teamId" class="field mt-1">
+                <option value="">Todas as equipes</option>
+                @foreach (var team in Model.Teams)
+                {
+                    <option value="@team.Id" selected="@(team.Id == Model.TeamId)">@team.Name</option>
+                }
+            </select>
+        </label>
+    }
+    <label class="min-w-40 flex-1 text-xs font-semibold text-slate-600">Projeto
+        <select name="boardId" class="field mt-1">
+            <option value="">Todos os projetos</option>
+            @foreach (var board in Model.Boards)
+            {
+                <option value="@board.Id" selected="@(board.Id == Model.BoardId)">@board.Name</option>
+            }
+        </select>
+    </label>
+    <button type="submit" class="rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700">Aplicar filtros</button>
+</form>
 
-<section class="mb-6 rounded-2xl border border-indigo-100 bg-indigo-50 p-4 text-sm text-indigo-950">
-    <strong>Como ler:</strong> os indicadores e a tabela abaixo consideram somente tarefas que se sobrepõem a esta semana. “Planejado” soma estimativas proporcionais ao período; “Disponível” já desconta feriados e ausências aprovadas. O backlog sem agendamento fica separado porque não pertence a uma semana até receber datas.
-</section>
-
-<div class="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-6">
-    <a href="#carga" class="rounded-xl border bg-white p-4 transition hover:border-red-200 hover:bg-red-50"><p class="text-xs font-bold uppercase text-slate-400">Pessoas sobrecarregadas</p><p class="mt-1 text-2xl font-bold text-red-600">@Model.OverloadedPeople</p><p class="mt-1 text-xs text-slate-500">Planejado acima do disponível</p></a>
-    <a href="#carga" class="rounded-xl border bg-white p-4 transition hover:border-amber-200 hover:bg-amber-50"><p class="text-xs font-bold uppercase text-slate-400">Sem estimativa</p><p class="mt-1 text-2xl font-bold text-amber-600">@Model.OpenTasksWithoutPlanning</p><p class="mt-1 text-xs text-slate-500">Tarefas desta semana</p></a>
-    <a href="#carga" class="rounded-xl border bg-white p-4 transition hover:border-indigo-200 hover:bg-indigo-50"><p class="text-xs font-bold uppercase text-slate-400">Sem responsável</p><p class="mt-1 text-2xl font-bold text-indigo-600">@Model.OpenUnassignedTasks</p><p class="mt-1 text-xs text-slate-500">Tarefas desta semana</p></a>
-    <a href="#carga" class="rounded-xl border bg-white p-4 transition hover:border-red-200 hover:bg-red-50"><p class="text-xs font-bold uppercase text-slate-400">Responsável inativo</p><p class="mt-1 text-2xl font-bold text-red-600">@Model.OpenTasksAssignedToInactivePeople</p><p class="mt-1 text-xs text-slate-500">Tarefas desta semana</p></a>
-    <a href="/Planning#equipe" class="rounded-xl border bg-white p-4 transition hover:border-amber-200 hover:bg-amber-50"><p class="text-xs font-bold uppercase text-slate-400">Backlog sem agendamento</p><p class="mt-1 text-2xl font-bold text-amber-600">@Model.UndatedBacklogTasks</p><p class="mt-1 text-xs text-slate-500">Fora do recorte semanal</p></a>
-    <a href="#carga" class="rounded-xl border bg-white p-4 transition hover:border-slate-300 hover:bg-slate-50"><p class="text-xs font-bold uppercase text-slate-400">Capacidade não configurada</p><p class="mt-1 text-2xl font-bold">@Model.PeopleWithoutConfiguredCapacity</p><p class="mt-1 text-xs text-slate-500">A tela considera 40 h por semana</p></a>
+<div class="mb-6 grid gap-3 min-[360px]:grid-cols-2 xl:grid-cols-4">
+    @foreach (var card in cards)
+    {
+        var selected = Model.Focus == card.Key;
+        <a asp-action="Index" asp-route-period="@Model.Period" asp-route-teamId="@Model.TeamId"
+           asp-route-boardId="@Model.BoardId" asp-route-focus="@(selected ? null : card.Key)" asp-fragment="@card.Anchor"
+           aria-current="@(selected ? "true" : null)"
+           class="rounded-xl border bg-white p-4 transition hover:border-indigo-400 hover:shadow-sm @(selected ? "border-indigo-500 ring-1 ring-indigo-500" : "border-slate-200")">
+            <div class="flex items-center justify-between gap-3">
+                <span class="rounded-lg p-2 @card.Color"><i data-lucide="@card.Icon" class="size-4" aria-hidden="true"></i></span>
+                <i data-lucide="arrow-up-right" class="size-4 text-slate-500" aria-hidden="true"></i>
+            </div>
+            <p class="mt-3 text-sm font-semibold text-slate-700">@card.Label</p>
+            <p class="text-3xl font-bold tabular-nums tracking-tight text-slate-900">@card.Value</p>
+            <p class="mt-1 text-xs text-slate-600">@card.Detail</p>
+        </a>
+    }
 </div>
 
-<section id="carga" class="overflow-x-auto rounded-2xl border border-slate-200 bg-white">
-    <div class="border-b p-5"><h2 class="text-lg font-bold">Distribuição da semana</h2><p class="mt-1 text-sm text-slate-500">Ajuste a capacidade contratada da pessoa quando necessário. Disponível e planejado usam o mesmo período.</p></div>
-    <table class="w-full min-w-[980px] text-left text-sm">
-        <thead class="bg-slate-50 text-xs uppercase text-slate-400"><tr><th class="p-4">Pessoa</th><th>Disponível</th><th>Planejado</th><th>Situação</th><th>Pendências da semana</th><th>Capacidade semanal</th></tr></thead>
-        <tbody class="divide-y">
-        @foreach (var person in Model.Workloads)
+<div class="grid items-start gap-5 xl:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)]">
+    <section id="equipe" aria-labelledby="team-load-title" class="scroll-mt-4 overflow-hidden rounded-xl border border-slate-200 bg-white">
+        <header class="border-b border-slate-100 px-5 py-4">
+            <h2 id="team-load-title" class="text-lg font-bold">@(Model.Focus == "overloaded" ? "Pessoas sobrecarregadas" : "Carga por colaborador")</h2>
+            <p class="mt-1 text-xs text-slate-600">@information</p>
+        </header>
+        <ul class="divide-y divide-slate-100">
+            @foreach (var person in people)
+            {
+                var barWidth = Math.Min(100m, person.UtilizationPercent).ToString("0.##", CultureInfo.InvariantCulture);
+                <li>
+                    <a asp-action="Person" asp-route-id="@person.UserId" asp-route-period="@Model.Period" asp-route-teamId="@Model.TeamId"
+                       asp-route-boardId="@Model.BoardId" class="grid items-center gap-3 px-5 py-4 hover:bg-slate-50 md:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_7.5rem]">
+                        <span class="flex min-w-0 items-center gap-3">
+                            <span class="flex size-9 shrink-0 items-center justify-center rounded-full bg-indigo-50 text-sm font-bold text-indigo-700" aria-hidden="true">
+                                @(string.IsNullOrWhiteSpace(person.Name) ? "?" : person.Name[..1].ToUpperInvariant())
+                            </span>
+                            <span class="min-w-0"><strong class="block break-words text-sm text-slate-900">@person.Name</strong><span class="text-xs text-indigo-700">Ver tarefas</span></span>
+                        </span>
+                        <span>
+                            <span class="mb-1 flex flex-wrap justify-between gap-1 text-xs tabular-nums text-slate-600">
+                                <span><strong class="text-slate-900">@Hours(person.PlannedMinutes)</strong> de @Hours(person.EffectiveCapacityMinutes)</span>
+                                @if (person.IsOverloaded) { <strong class="text-rose-700">Acima da capacidade</strong> }
+                            </span>
+                            <span class="block h-2 overflow-hidden rounded-full bg-slate-100" aria-hidden="true">
+                                <span class="block h-full rounded-full @(person.IsOverloaded ? "bg-rose-500" : "bg-indigo-500")" style="width:@(barWidth)%"></span>
+                            </span>
+                            @if (!person.HasConfiguredCapacity) { <span class="mt-1 block text-xs text-slate-500">Capacidade semanal padrão</span> }
+                        </span>
+                        <span class="flex flex-wrap gap-x-2 gap-y-1 text-xs text-slate-600 md:max-w-32 md:justify-end">
+                            <span>@person.OpenTasks @(person.OpenTasks == 1 ? "aberta" : "abertas")</span>
+                            @if (person.OverdueTasks > 0) { <strong class="text-rose-700">@person.OverdueTasks @(person.OverdueTasks == 1 ? "atrasada" : "atrasadas")</strong> }
+                            @if (person.BlockedTasks > 0) { <strong class="text-amber-800">@person.BlockedTasks @(person.BlockedTasks == 1 ? "bloqueada" : "bloqueadas")</strong> }
+                        </span>
+                    </a>
+                </li>
+            }
+        </ul>
+        @if (!people.Any())
         {
-            var state = person.PlannedMinutes > person.EffectiveCapacityMinutes ? "Sobrecarregada" : person.PlannedMinutes == 0 ? "Sem carga planejada" : "Dentro da capacidade";
-            var stateClass = person.PlannedMinutes > person.EffectiveCapacityMinutes ? "bg-red-100 text-red-700" : person.PlannedMinutes == 0 ? "bg-amber-100 text-amber-700" : "bg-emerald-100 text-emerald-700";
-            <tr data-searchable>
-                <td class="p-4"><strong>@person.Name</strong><small class="block text-slate-400">@person.Email</small></td>
-                <td><strong>@((person.AvailableMinutes / 60m).ToString("0.#")) h</strong><small class="block text-slate-400">de @((person.EffectiveCapacityMinutes / 60m).ToString("0.#")) h no período</small></td>
-                <td><strong>@((person.PlannedMinutes / 60m).ToString("0.#")) h</strong><small class="block text-slate-400">estimativas com data</small></td>
-                <td><span class="rounded-full px-2 py-1 text-xs font-bold @stateClass">@state</span><small class="mt-1 block text-slate-400">@person.UtilizationPercent.ToString("0")% da capacidade</small></td>
-                <td><span class="font-bold text-red-600">@person.OverdueTasks atrasada(s)</span><span class="mx-1 text-slate-300">·</span><span class="font-bold text-amber-600">@person.BlockedTasks bloqueada(s)</span><small class="mt-1 block text-slate-400">@person.PendingAssignments aguardando aceite · @person.UnplannedTasks sem estimativa</small></td>
-                <td><form asp-action="SaveCapacity" method="post" class="flex items-center gap-2"><input type="hidden" name="userId" value="@person.UserId" /><label class="sr-only" for="capacity-@person.UserId">Capacidade semanal de @person.Name</label><input id="capacity-@person.UserId" type="number" name="weeklyHours" min="0" max="168" step="0.5" value="@(person.WeeklyCapacityMinutes / 60m)" class="field !w-24" /><button class="text-xs font-bold text-indigo-600">Salvar</button></form><small class="mt-1 block text-slate-400">@(person.HasConfiguredCapacity ? "Configurada" : "Padrão de 40 h — confirme")</small></td>
-            </tr>
+            <p class="px-5 py-8 text-sm text-slate-600">@(Model.Focus == "overloaded" ? "Nenhuma pessoa acima da capacidade neste recorte." : "Nenhum colaborador neste recorte.")</p>
         }
-        @if (!Model.Workloads.Any()) { <tr><td colspan="6" class="p-8 text-center text-slate-500">Não há pessoas ativas na equipe para exibir.</td></tr> }
-        </tbody>
-    </table>
-</section>
+    </section>
 
-<div class="mt-7 grid gap-6 lg:grid-cols-2">
-    <section class="rounded-2xl border bg-white p-5"><h2 class="mb-1 text-lg font-bold">O que exige ação agora</h2><p class="mb-4 text-sm text-slate-500">Bloqueios e atrasos que podem afetar esta semana.</p><div class="space-y-2">@foreach (var task in Model.Tasks.Where(x => x.Status != "done" && (x.IsBlocked || x.DueDate < today) && PulseBoardMigration.Domain.PlanningRules.OverlapsPeriod(x.StartDate, x.DueDate, Model.PeriodStart, Model.PeriodEnd)).OrderBy(x => x.DueDate).Take(20)) { var owner = Model.Profiles.FirstOrDefault(x => x.Id == task.AssignedTo); var board = Model.Boards.FirstOrDefault(x => x.Id == task.BoardId); var details = $"{board?.Name ?? "Projeto"} · {owner?.FullName ?? owner?.Email ?? "Responsável inativo ou indisponível"}"; <a href="/Boards/Details/@task.BoardId" class="flex justify-between rounded-lg bg-slate-50 p-3 text-sm hover:bg-slate-100"><span><strong>@task.Title</strong><small class="block text-slate-400">@details</small></span><span class="text-xs font-bold @(task.IsBlocked ? "text-amber-600" : "text-red-600")">@(task.IsBlocked ? "Bloqueada" : "Atrasada")</span></a>}@if (!Model.Tasks.Any(x => x.Status != "done" && (x.IsBlocked || x.DueDate < today) && PulseBoardMigration.Domain.PlanningRules.OverlapsPeriod(x.StartDate, x.DueDate, Model.PeriodStart, Model.PeriodEnd))) { <p class="py-4 text-sm text-slate-500">Nenhuma tarefa bloqueada ou atrasada nesta semana.</p> }</div></section>
-    <section class="rounded-2xl border bg-white p-5"><h2 class="mb-1 text-lg font-bold">Atribuições aguardando aceite</h2><p class="mb-4 text-sm text-slate-500">Estas transferências ainda não entraram em execução.</p><div class="space-y-2">@foreach (var item in Model.Assignments.Where(x => x.Status == "pending").OrderByDescending(x => x.CreatedAt).Take(15)) { var task = Model.Tasks.FirstOrDefault(x => x.Id == item.TaskId); var to = Model.Profiles.FirstOrDefault(x => x.Id == item.ToUserId); if (task != null) { <a href="/Boards/Details/@task.BoardId" class="block rounded-lg bg-slate-50 p-3 text-sm hover:bg-slate-100"><strong>@task.Title</strong><p class="text-xs text-slate-500">Aguardando aceite de @(to?.FullName ?? to?.Email)</p></a> } }@if (!Model.Assignments.Any(x => x.Status == "pending")) { <p class="py-4 text-sm text-slate-500">Não há transferências pendentes.</p> }</div></section>
+    <section id="atencao" aria-labelledby="attention-title" class="scroll-mt-4 overflow-hidden rounded-xl border border-slate-200 bg-white">
+        <header class="border-b border-slate-100 px-5 py-4">
+            <h2 id="attention-title" class="text-lg font-bold">@attentionTitle</h2>
+            @if (Model.Focus is null or "overloaded")
+            {
+                <p class="mt-1 text-xs text-slate-600">Bloqueios e atrasos prioritários. Use os cartões para ver a lista completa.</p>
+            }
+        </header>
+        <ul class="divide-y divide-slate-100">
+            @foreach (var task in Model.AttentionTasks)
+            {
+                var owner = task.AssignedTo is Guid ownerId ? profiles.GetValueOrDefault(ownerId) : null;
+                <li>
+                    <a asp-controller="Boards" asp-action="Details" asp-route-id="@task.BoardId" asp-route-taskId="@task.Id"
+                       class="block px-5 py-3 hover:bg-slate-50">
+                        <span class="block text-sm font-semibold text-slate-900">@task.Title</span>
+                        <span class="mt-1 block text-xs text-slate-600">@(boards.GetValueOrDefault(task.BoardId)?.Name ?? "Projeto") · @(owner?.FullName ?? owner?.Email ?? (task.AssignedTo.HasValue ? "Responsável indisponível" : "Sem responsável")) · @(task.DueDate?.ToString("dd/MM/yyyy") ?? "Sem prazo")</span>
+                        <span class="mt-2 flex flex-wrap gap-1.5 text-xs font-semibold">
+                            @if (Model.Focus == "on-time") { <span class="rounded-md bg-emerald-50 px-2 py-1 text-emerald-700">Concluída em @task.CompletedAt?.ToString("dd/MM")</span> }
+                            @if (task.Status != "done" && task.DueDate < Model.Today) { <span class="rounded-md bg-rose-50 px-2 py-1 text-rose-700">Atrasada</span> }
+                            @if (task.Status != "done" && task.IsBlocked) { <span class="rounded-md bg-amber-50 px-2 py-1 text-amber-800">Bloqueada</span> }
+                        </span>
+                        @if (task.Status != "done" && task.IsBlocked && !string.IsNullOrWhiteSpace(task.BlockerReason))
+                        {
+                            <span class="mt-2 block text-xs text-slate-600">@task.BlockerReason</span>
+                        }
+                    </a>
+                </li>
+            }
+        </ul>
+        @if (Model.AttentionTasks.Count == 0)
+        {
+            <p class="px-5 py-8 text-sm text-slate-600">Nenhuma tarefa para exibir neste recorte.</p>
+        }
+    </section>
 </div>

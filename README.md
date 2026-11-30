@@ -81,7 +81,7 @@ Não exponha `Supabase__ServiceRoleKey` no navegador nem grave seu valor no Git.
 - Handoff entre etapas com aceite, recusa, conclusão e solicitação de ajustes
 - Notificações individuais de atribuição, comentários e prazos
 - Gestão de capacidade semanal e riscos da equipe
-- Cronograma corporativo entre projetos, marcos e dependências
+- Cronograma corporativo entre projetos, com caminho crítico e dependências
 - Contratos, aprovação de horas, valores históricos e geração de faturas
 
 ## Atualização do banco

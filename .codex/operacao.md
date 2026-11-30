@@ -6,6 +6,7 @@
 - O [README](../README.md) apresenta os nomes de configuração do Supabase. Use User Secrets ou variáveis `Supabase__Url`, `Supabase__AnonKey` e `Supabase__ServiceRoleKey`. Configure o Supabase de teste com os contratos documentados em [banco de dados](banco.md).
 - Restaure com `dotnet restore PulseBoardMigration.sln` e execute com `dotnet run --project PulseBoardMigration.csproj`. Endereço e ambiente local podem ser selecionados em `Properties/launchSettings.json`. Use `GET /health` para verificar o processo web.
 - O Git ignora `supabase/.temp/cli-latest`, cache local da consulta de versão do Supabase CLI.
+- O Cronograma carrega o DHTMLX Gantt Community 10.1.0 de `wwwroot/lib/dhtmlx-gantt/`, junto da licença MIT. Para atualizar, use o pacote versionado `dhtmlx-gantt` do npm como fonte e copie `codebase/dhtmlxgantt.js`, `codebase/dhtmlxgantt.css` e `LICENSE.md`. O JS distribuído omite a referência ao mapa de origem. A aplicação continua sem etapa de build Node.js.
 
 ## Testes conforme a área
 
