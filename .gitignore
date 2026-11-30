@@ -342,6 +342,9 @@ ASALocalRun/
 *.binlog
 App_Data/
 
+# Supabase CLI release-check cache
+/supabase/.temp/cli-latest
+
 # NVidia Nsight GPU debugger configuration file
 *.nvuser
 

@@ -1,11 +1,15 @@
 # PulseBoard — migração ASP.NET Core MVC
 
-Migração do PulseBoard original (Next.js/React) para ASP.NET Core MVC em .NET 8,
+Migração do PulseBoard original (Next.js/React) para ASP.NET Core MVC em .NET 7,
 mantendo o Supabase como autenticação e banco PostgreSQL.
+
+Para manutenção do código, consulte [AGENTS.md](AGENTS.md) e o
+[mapa técnico](.codex/README.md). Para operação do produto, consulte o
+[manual do sistema](MANUAL_DO_SISTEMA.md).
 
 ## Pré-requisitos
 
-- .NET SDK 8
+- SDK .NET compatível com `net7.0` e runtime ASP.NET Core 7
 - Projeto Supabase
 - Node.js não é necessário
 
@@ -20,12 +24,12 @@ dotnet user-secrets set "Supabase:AnonKey" "SUA-CHAVE-PUBLICA"
 dotnet user-secrets set "Supabase:ServiceRoleKey" "SUA-CHAVE-SERVICE-ROLE"
 ```
 
-`ServiceRoleKey` é usada apenas no servidor para operações administrativas e para
-armazenar/servir anexos privados da conversa das tarefas. Ela nunca deve ser enviada
-ao navegador. As consultas de metadados continuam usando a sessão do usuário e RLS.
+`ServiceRoleKey` é usada apenas no servidor para operações privilegiadas,
+incluindo administração e acesso aos buckets privados de imagens e arquivos das
+tarefas. As consultas de metadados usam a sessão do usuário e RLS.
 
-Execute [Database/pulseboard_schema.sql](Database/pulseboard_schema.sql) no SQL
-Editor do Supabase antes de iniciar a aplicação.
+Para preparar o banco, confira a sequência histórica em [Database/README.md](Database/README.md)
+e as dependências das migrações em [banco de dados](.codex/banco.md).
 
 ## Execução
 
@@ -82,11 +86,10 @@ Não exponha `Supabase__ServiceRoleKey` no navegador nem grave seu valor no Git.
 
 ## Atualização do banco
 
-O arquivo `Database/pulseboard_schema.sql` também funciona como migração idempotente.
-Após atualizar o código, execute o arquivo completo novamente no SQL Editor do
-Supabase. Isso cria as tabelas de notificações, atribuições, seguidores,
-dependências, marcos, capacidade, contratos e faturamento, além das funções
-transacionais usadas nos handoffs.
+Compare a versão instalada com as migrações necessárias à alteração de código.
+O esquema-base e os upgrades históricos ficam em `Database/`. Os deltas
+versionados do piloto ficam em `supabase/migrations/` e podem depender de
+definições específicas dos upgrades anteriores.
 
 O fluxo recomendado é:
 

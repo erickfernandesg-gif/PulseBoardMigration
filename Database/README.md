@@ -11,7 +11,7 @@ de inserção. A mesma regra foi incorporada aos scripts
 novas instalações. A verificação com papel `authenticated` e `ROLLBACK`
 concluiu a inserção e confirmou que não restou projeto de teste.
 
-Para uma instalação nova, execute na ordem:
+A sequência histórica do esquema base e dos upgrades é:
 
 1. `pulseboard_schema.sql`
 2. `install_task_chat.sql`
@@ -38,6 +38,11 @@ Para uma instalação nova, execute na ordem:
 23. `board_security_integrity_fix.sql` — restringe o histórico ao escopo autorizado, protege horas/faturamento contra exclusão em cascata e vincula aprovações e operações ao Board correto.
 24. `board_activity_log_indexes.sql` — adiciona índices do feed de atividades usados pelas políticas de acesso e pela tela de detalhes.
 25. `board_activity_log_write_hardening.sql` — bloqueia inserção direta de eventos de auditoria e deixa os fluxos legítimos registrados por rotinas com autorização explícita.
+
+Para preparar uma instalação, confira também os scripts avulsos da área e os
+deltas de `supabase/migrations/`. O [mapa de banco](../.codex/banco.md) relaciona
+esses arquivos aos contratos usados pela aplicação e aponta dependências e
+pendências de instalação.
 
 Os scripts de upgrade são idempotentes sempre que possível. Alterações de produção devem ser aplicadas como migrações, nunca colando somente trechos isolados sem testar em uma transação.
 

@@ -1,6 +1,6 @@
 # Manual do Sistema — PulseBoard
 
-> Manual técnico-operacional do PulseBoard, baseado na implementação atual em ASP.NET Core MVC (.NET 8) e Supabase.
+> Manual técnico-operacional do PulseBoard, baseado na implementação atual em ASP.NET Core MVC (.NET 7) e Supabase.
 
 ## 1. Visão geral
 
@@ -11,7 +11,7 @@ flowchart LR
     U[Usuário no navegador] --> MVC[ASP.NET Core MVC]
     MVC -->|sessão do usuário| SB[(Supabase Auth + PostgreSQL)]
     MVC -->|operações administrativas e arquivos privados| SR[Supabase Service Role]
-    SR --> ST[Storage privado: task-chat]
+    SR --> ST[Storage privado: task-chat e task-files]
     SB --> RLS[Row Level Security + funções SQL]
 ```
 
@@ -20,11 +20,11 @@ flowchart LR
 | Camada | Tecnologia / responsabilidade |
 |---|---|
 | Interface | Razor Views, Tailwind via CDN, Lucide e Frappe Gantt |
-| Aplicação | ASP.NET Core MVC em .NET 8 |
+| Aplicação | ASP.NET Core MVC em .NET 7 |
 | Autenticação | Supabase Auth, convertido em cookie seguro de 8 horas no servidor |
 | Dados | PostgreSQL do Supabase, acessado pelo `supabase-csharp` / PostgREST |
 | Regras críticas | Funções, gatilhos, índices e políticas RLS no banco |
-| Arquivos | Bucket privado `task-chat` no Supabase Storage |
+| Arquivos | Buckets privados `task-chat` e `task-files` no Supabase Storage |
 | Exportação | ClosedXML para planilhas Excel |
 | Hospedagem prevista | Docker e Render, com health check em `/health` |
 
@@ -66,7 +66,7 @@ O topo contém busca global (tarefas, comentários e arquivos) e central de noti
 
 Cada projeto é um registro em `boards`. Tem responsável, descrição, status (`active`, `paused`, `archived`), saúde (`on_track`, `at_risk`, `off_track`, `on_hold`), início/fim planejados, orçamento e uma configuração JSON de colunas.
 
-As colunas padrão são Caixa de Entrada, A Fazer, Em Execução, Homologação e Concluído, mas um gestor pode renomeá-las, definir cor, limite WIP e se exigem aprovação. Arquivar é reversível e preserva tarefas, horas, conversas e histórico. A exclusão definitiva é destinada a projetos de teste: exige digitar o nome exato do projeto e remove tarefas, conversas, arquivos privados, horas, aprovações e dependências associadas; não pode ser desfeita.
+As colunas padrão são Caixa de Entrada, A Fazer, Em Execução, Homologação e Concluído, mas um gestor pode renomeá-las, definir cor, limite WIP e se exigem aprovação. Arquivar é reversível e preserva tarefas, horas, conversas e histórico. A exclusão definitiva exige autorização do proprietário ou de um administrador e confirmação pelo nome do projeto. O banco bloqueia a exclusão se houver tarefas com apontamentos de horas.
 
 ### Tarefa (task)
 
@@ -230,7 +230,7 @@ Gatilhos registram mudanças de status e conversa, recalculam as horas da tarefa
 
 ### Pré-requisitos
 
-- .NET SDK 8;
+- SDK .NET compatível com `net7.0` e runtime ASP.NET Core 7;
 - projeto Supabase;
 - acesso ao SQL Editor do Supabase;
 - Node.js **não** é necessário para executar a aplicação.
@@ -246,7 +246,7 @@ dotnet user-secrets set "Supabase:AnonKey" "SUA_CHAVE_PUBLICA"
 dotnet user-secrets set "Supabase:ServiceRoleKey" "SUA_CHAVE_DE_SERVICO"
 ```
 
-Execute `Database/pulseboard_schema.sql` no SQL Editor. Para instalação nova, siga a sequência completa em `Database/README.md`, que inclui os upgrades de chat, segurança, confiabilidade, operações de quadro e planejamento.
+Consulte a sequência histórica em [Database/README.md](Database/README.md) e confira as dependências das migrações versionadas do piloto no [mapa de banco de dados](.codex/banco.md).
 
 Depois execute:
 
@@ -262,6 +262,8 @@ O endpoint de saúde é `GET /health`.
 O repositório traz `Dockerfile` e `render.yaml`. Configure `Supabase__Url`, `Supabase__AnonKey` e `Supabase__ServiceRoleKey` no serviço. Em produção, a proteção de dados persiste as chaves em `App_Data/keys`; num ambiente com disco persistente, configure `DataProtection__KeysPath` para esse volume. Sem disco persistente, reinícios podem invalidar cookies existentes.
 
 ## 13. Estrutura do código
+
+O [mapa técnico](.codex/README.md) detalha ações dos controllers, serviços, models, regras, integrações e validação.
 
 | Caminho | Conteúdo |
 |---|---|
