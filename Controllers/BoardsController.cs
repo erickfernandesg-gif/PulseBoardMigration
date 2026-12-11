@@ -54,14 +54,6 @@ public class BoardsController : Controller
     }
 
     [HttpPost]
-    public async Task<IActionResult> DecideApproval(Guid boardId, Guid stepId, string decision, string? note)
-    {
-        try { await _boardService.DecideApprovalAsync(stepId, decision, note); TempData["Success"] = "Decisão de aprovação registrada."; }
-        catch (Exception exception) { TempData["Error"] = exception.Message; }
-        return RedirectToAction(nameof(Details), new { id = boardId });
-    }
-
-    [HttpPost]
     public async Task<IActionResult> UpdateBoard(
         Guid boardId,
         string name,
@@ -271,10 +263,15 @@ public class BoardsController : Controller
                           await _boardService.MoveTaskAsync(taskId, newColumnId, positionIndex);
             return Json(new { success, message = success ? null : "Não foi possível mover a tarefa." });
         }
+        catch (Postgrest.Exceptions.PostgrestException exception)
+        {
+            _logger.LogWarning(exception, "Movimentação rejeitada para {TaskId}", taskId);
+            return BadRequest(new { success = false, message = BoardService.PostgrestMessage(exception, "Não foi possível mover a atividade.") });
+        }
         catch (Exception exception)
         {
             _logger.LogWarning(exception, "Movimentação rejeitada para {TaskId}", taskId);
-            return BadRequest(new { success = false, message = exception.Message });
+            return BadRequest(new { success = false, message = "Não foi possível mover a atividade. Tente novamente." });
         }
     }
 

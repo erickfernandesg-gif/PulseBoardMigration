@@ -6,7 +6,21 @@ namespace PulseBoardMigration.Tests;
 public class MyWorkViewModelTests
 {
     [Fact]
-    public void PendingTaskDoesNotAlsoAppearAsActiveWork()
+    public void ActiveAssignmentBelongsToCurrentUser()
+    {
+        var user = Guid.NewGuid();
+        var task = Guid.NewGuid();
+        var mine = new TaskAssignment { Id = Guid.NewGuid(), TaskId = task, ToUserId = user, Status = "accepted" };
+        var model = new MyWorkViewModel
+        {
+            CurrentUserId = user,
+            Assignments = new() { mine, new TaskAssignment { TaskId = task, ToUserId = Guid.NewGuid(), Status = "accepted", CreatedAt = DateTime.UtcNow.AddMinutes(1) } }
+        };
+        Assert.Equal(mine.Id, model.ActiveAssignment(task)?.Id);
+    }
+
+    [Fact]
+    public void PendingAssignmentAppearsAsActiveWork()
     {
         var userId = Guid.NewGuid();
         var taskId = Guid.NewGuid();
@@ -31,8 +45,7 @@ public class MyWorkViewModelTests
             }
         };
 
-        Assert.Single(model.PendingAssignments);
-        Assert.Empty(model.ActiveTasks);
+        Assert.Single(model.ActiveTasks);
     }
 
     [Fact]
@@ -57,9 +70,8 @@ public class MyWorkViewModelTests
             }
         };
 
-        Assert.Single(model.PendingAssignments);
         Assert.Single(model.UrgentTasks);
-        Assert.Single(model.ReviewTasks);
-        Assert.Equal(3, model.AttentionCount);
+        Assert.Single(model.ActiveTasks, x => x.Id == pendingTaskId);
+        Assert.Equal(1, model.AttentionCount);
     }
 }

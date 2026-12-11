@@ -4,7 +4,6 @@ document.addEventListener('DOMContentLoaded', () => {
     initDragAndDrop();
     initAjaxForms();
     initTaskFormRules();
-    initHandoffValidation();
     initFilters();
     initGanttControls();
     if (!restoreTaskDetailsAfterReload()) openTaskDetailsFromUrl();
@@ -162,11 +161,21 @@ function initDragAndDrop() {
                     card.dataset.status = event.to.dataset.columnId;
                 } catch (error) {
                     event.from.insertBefore(card, event.from.children[event.oldIndex] || null);
-                    alert(error.message || 'Não foi possível mover a tarefa.');
+                    showMoveTaskError(error.message);
                 }
             }
         });
     });
+}
+
+function showMoveTaskError(message) {
+    const dialog = document.getElementById('moveTaskError');
+    const text = document.getElementById('moveTaskErrorMessage');
+    if (!dialog || !text) return;
+    text.textContent = /dependências ainda não concluídas/i.test(message || '')
+        ? 'Esta atividade possui pré-requisitos pendentes. Conclua as atividades das quais ela depende antes de avançar.'
+        : message || 'Tente novamente. Se o problema continuar, fale com o responsável pelo projeto.';
+    if (!dialog.open) dialog.showModal();
 }
 
 function initAjaxForms() {
@@ -369,22 +378,6 @@ function initTaskFormRules() {
     });
 }
 
-function initHandoffValidation() {
-    const requiresAcceptance = document.getElementById('HandoffRequiresAcceptance');
-    requiresAcceptance?.addEventListener('change', syncHandoffValidation);
-    syncHandoffValidation();
-}
-
-function syncHandoffValidation() {
-    const requiresAcceptance = document.getElementById('HandoffRequiresAcceptance');
-    const acceptanceConfig = document.getElementById('HandoffAcceptanceConfig');
-    const acceptanceBy = document.getElementById('HandoffAcceptanceBy');
-    const enabled = requiresAcceptance?.checked === true;
-
-    acceptanceConfig?.classList.toggle('hidden', !enabled);
-    if (acceptanceBy) acceptanceBy.disabled = !enabled;
-}
-
 function initTaskDetailTabs() {
     document.querySelectorAll('[data-task-tab]').forEach(button => {
         button.addEventListener('click', () => selectTaskDetailsTab(button.dataset.taskTab));
@@ -561,7 +554,6 @@ window.openTaskDetailsModal = element => {
     editForm.querySelector('button[type="submit"]')?.classList.toggle('hidden', !canEditTask);
     const handoffForm = document.getElementById('handoffTaskForm');
     handoffForm?.reset();
-    syncHandoffValidation();
     if (handoffForm) clearFormError(handoffForm);
     ['dependencyForm', 'returnQuestionForm', 'checklistForm', 'timeLogForm', 'subtaskForm', 'taskFileForm']
         .forEach(formId => {

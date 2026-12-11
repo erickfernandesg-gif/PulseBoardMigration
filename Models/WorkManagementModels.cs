@@ -28,6 +28,7 @@ public class TaskAssignment : BaseModel
     [PrimaryKey("id", false)] public Guid Id { get; set; }
     [Column("task_id")] public Guid TaskId { get; set; }
     [Column("from_user_id")] public Guid? FromUserId { get; set; }
+    [Column("return_to_assignment_id")] public Guid? ReturnToAssignmentId { get; set; }
     [Column("to_user_id")] public Guid ToUserId { get; set; }
     [Column("assigned_by")] public Guid AssignedBy { get; set; }
     [Column("stage")] public string Stage { get; set; } = string.Empty;
@@ -283,24 +284,12 @@ public class MyWorkViewModel
     public List<TaskFollower> Followers { get; set; } = new();
     public Profile? CurrentUser => Profiles.FirstOrDefault(x => x.Id == CurrentUserId);
     public bool CanManage => CurrentUser?.Role is "admin" or "manager";
-    public IReadOnlyList<TaskAssignment> PendingAssignments => Assignments
-        .Where(x => x.ToUserId == CurrentUserId && x.Status == "pending")
-        .OrderBy(x => x.DueDate ?? DateTime.MaxValue)
-        .ThenBy(x => x.CreatedAt)
-        .ToList();
-    public IReadOnlyList<PulseTask> ReviewTasks => Tasks
-        .Where(x => x.Status != "done" && x.WorkflowState == "waiting_review" &&
-            (x.AssignedTo == CurrentUserId || x.AcceptanceBy == CurrentUserId))
-        .OrderBy(x => x.DueDate ?? DateTime.MaxValue)
-        .ToList();
     public IReadOnlyList<PulseTask> ActiveTasks
     {
         get
         {
-            var pendingTaskIds = PendingAssignments.Select(x => x.TaskId).ToHashSet();
             return Tasks.Where(x => x.AssignedTo == CurrentUserId && x.Status != "done" &&
-                    (x.WorkflowState is "inbox" or "in_progress" or "changes_requested") &&
-                    !pendingTaskIds.Contains(x.Id))
+                    (x.WorkflowState is "inbox" or "in_progress" or "changes_requested" or "waiting_review"))
                 .OrderBy(x => x.DueDate ?? x.StartDate ?? DateTime.MaxValue)
                 .ThenBy(x => x.Title)
                 .ToList();
@@ -330,11 +319,11 @@ public class MyWorkViewModel
              Followers.Any(f => f.TaskId == x.Id)))
         .OrderByDescending(x => x.CompletedAt)
         .ToList();
-    public int AttentionCount => PendingAssignments.Count + ReviewTasks.Count + UrgentTasks.Count;
+    public int AttentionCount => UrgentTasks.Count;
     public Board? Board(Guid id) => Boards.FirstOrDefault(x => x.Id == id);
     public Profile? Person(Guid? id) => id.HasValue ? Profiles.FirstOrDefault(x => x.Id == id) : null;
     public TaskAssignment? ActiveAssignment(Guid taskId) => Assignments
-        .Where(x => x.TaskId == taskId && x.Status is "pending" or "accepted")
+        .Where(x => x.TaskId == taskId && x.ToUserId == CurrentUserId && x.Status is "pending" or "accepted")
         .OrderByDescending(x => x.CreatedAt).FirstOrDefault();
 }
 

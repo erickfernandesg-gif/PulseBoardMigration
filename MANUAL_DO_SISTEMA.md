@@ -47,7 +47,7 @@ As páginas de gestão usam as políticas `ManagerOrAdmin`; faturamento usa `Fin
 | Início / Meu trabalho | `/Work` | Todos | Caixa operacional pessoal: atenção, próximas tarefas, itens aguardando terceiros e concluídas. |
 | Projetos | `/Boards` | Todos autorizados | Lista e cria projetos; abre os quadros. |
 | Detalhe do projeto | `/Boards/Details/{id}` | Participantes | Kanban, tabela ou Gantt; detalhes de cada tarefa. |
-| Operações do projeto | `/BoardOperations/Index?id={id}` | Gestor do projeto | Colunas, WIP, aprovações, substituições, espelhos, dependências e ações em massa. |
+| Operações do projeto | `/BoardOperations/Index?id={id}` | Gestor do projeto | Colunas, WIP, espelhos, dependências e ações em massa. |
 | Importação | `/BoardOperations/Import?id={id}` | Gestor do projeto | Prévia e importação de `.xlsx` ou `.csv`. |
 | Cronograma de entregas | `/Schedule` | Gestão | Linha do tempo no menu Projetos, com caminho crítico e vínculos em uma seção recolhida. |
 | Painel de gestão | `/Management` | Gestão | Tela inicial de gestores e administradores. Mostra capacidade, atrasos, bloqueios e entregas no prazo. |
@@ -66,7 +66,7 @@ O topo contém busca global (tarefas, comentários e arquivos) e central de noti
 
 Cada projeto é um registro em `boards`. Tem responsável, descrição, status (`active`, `paused`, `archived`), saúde (`on_track`, `at_risk`, `off_track`, `on_hold`), início/fim planejados, orçamento e uma configuração JSON de colunas.
 
-As colunas padrão são Caixa de Entrada, A Fazer, Em Execução, Homologação e Concluído, mas um gestor pode renomeá-las, definir cor, limite WIP e se exigem aprovação. Arquivar é reversível e preserva tarefas, horas, conversas e histórico. A exclusão definitiva exige autorização do proprietário ou de um administrador e confirmação pelo nome do projeto. O banco bloqueia a exclusão se houver tarefas com apontamentos de horas.
+As colunas padrão são Caixa de Entrada, A Fazer, Em Execução, Homologação e Concluído, mas um gestor pode renomeá-las, definir cor, limite WIP . Arquivar é reversível e preserva tarefas, horas, conversas e histórico. A exclusão definitiva exige autorização do proprietário ou de um administrador e confirmação pelo nome do projeto. O banco bloqueia a exclusão se houver tarefas com apontamentos de horas.
 
 ### Tarefa (task)
 
@@ -80,7 +80,6 @@ Prioridades aceitas são `low`, `medium`, `high` e `critical`. O sistema normali
 - comentários, respostas, perguntas e menções;
 - imagens no chat e arquivos versionados;
 - colaboradores, seguidores, histórico de atividade e auditoria por campo;
-- etapas de aprovação sequenciais;
 - apontamentos de tempo.
 
 Alterações concorrentes de tarefa são protegidas por `row_version`: uma edição com versão antiga é recusada, evitando que uma pessoa sobrescreva a alteração de outra sem perceber.
@@ -89,39 +88,17 @@ Alterações concorrentes de tarefa são protegidas por `row_version`: uma ediç
 
 O fluxo recomendado é o seguinte:
 
-```mermaid
-flowchart TD
-    A[Criar projeto e etapas] --> B[Criar/importar tarefa]
-    B --> C[Atribuir executor]
-    C --> D{Executor aceita?}
-    D -->|Recusa| E[Registra motivo e retorna à fila]
-    D -->|Aceita| F[Executa e aponta horas]
-    F --> G{Há dúvida?}
-    G -->|Sim| H[Devolve com pergunta a uma pessoa]
-    H --> F
-    G -->|Não| I[Conclui etapa ou envia handoff]
-    I --> J{Exige revisão/aceite?}
-    J -->|Sim| K[Aprovador aprova ou pede ajustes]
-    K -->|Ajustes| F
-    K -->|Aprova| L[Concluída]
-    J -->|Não| L
-```
-
-1. Um gestor cria o projeto e configura as colunas antes de iniciar a operação.
-2. Cria a tarefa, informa prazo, prioridade, estimativa, cliente, responsáveis e critérios de aceite quando aplicável. Também pode importar tarefas de uma planilha.
-3. A atribuição cria um registro em `task_assignments` e uma notificação. A tarefa surge em **Meu trabalho** do executor.
-4. O executor aceita ou recusa. A recusa exige uma justificativa.
-5. Durante a execução, a equipe pode registrar conversa, anexos, checklist e horas. Uma dúvida devolve a demanda a uma pessoa e preserva o acompanhamento do executor anterior.
-6. Ao terminar sua etapa, o executor a conclui ou faz um **handoff** para a próxima pessoa, com estágio, notas, critérios, estimativa e prazo.
-7. Quem entregou passa a enxergar o item em **Aguardando terceiros**. Se houver aceite final ou aprovação configurada, a tarefa fica aguardando decisão.
-8. O aprovador aprova a entrega ou solicita ajustes, retornando o item para execução. Na aprovação final, a tarefa é concluída e recebe `completed_at`.
+1. Crie a atividade e atribua uma pessoa. A atividade aparece diretamente em **Meu trabalho**, sem aceite ou recusa.
+2. Ao transferir uma etapa, quem recebe usa **Concluir e devolver** para retorná-la aberta ao remetente.
+3. Para teste, marque **Enviar para teste e bloquear avanço até o resultado**. O testador registra **Teste OK e devolver** ou informa as correções. Nos dois casos, a atividade volta aberta ao remetente na coluna anterior; o resultado aparece na conversa.
+4. O responsável conclui a atividade quando terminar o trabalho, observando dependências e checklist.
 
 ### Bloqueios e consistência
 
-- Uma dependência pendente impede o aceite/conclusão da atividade dependente.
+- Uma dependência pendente impede a conclusão da atividade dependente.
 - Uma lista de verificação pendente impede conclusão quando a regra SQL se aplica.
 - Ciclos em dependências de tarefas e de portfólio são recusados.
-- Limites WIP e aprovação por coluna são configurados no projeto e verificados nas operações do quadro.
+- Limites WIP são configurados no projeto e verificados nas operações do quadro.
 - O status é movido por função atômica, preservando a ordenação da coluna e o histórico.
 
 ## 6. Operação diária por papel
@@ -129,7 +106,7 @@ flowchart TD
 ### Executor
 
 1. Abra **Início** e resolva primeiro a seção “Precisa da minha atenção”.
-2. Aceite ou recuse novas atribuições; não inicie uma demanda que ainda esteja com dependência pendente.
+2. Consulte as atribuições em Meu trabalho e observe as dependências pendentes.
 3. Abra a tarefa para consultar critérios, checklist, prazo, atividade e anexos.
 4. Registre horas na própria tarefa. Use descrição útil para que a aprovação e a fatura sejam auditáveis.
 5. Se não puder continuar, marque o bloqueio com motivo ou use **Devolver com dúvida**.
@@ -138,7 +115,7 @@ flowchart TD
 ### Gestor de projeto
 
 1. Crie ou atualize o projeto, as datas, orçamento e saúde.
-2. Configure colunas, limites WIP e aprovação em **Operações do projeto**.
+2. Configure colunas e limites WIP em **Operações do projeto**.
 3. Crie/importe demandas, defina responsável, datas, estimativas e dependências.
 4. Acompanhe capacidade, atrasos e bloqueios no **Painel de gestão**. Clique no colaborador para ver suas tarefas.
 5. Quando precisar comparar o plano aprovado com o atual, capture um plano de referência em **Planejamento avançado**.
@@ -193,10 +170,8 @@ Automações são específicas de um projeto. Uma regra ativa reage a uma mudan�
 
 As ferramentas avançadas de **Operações do projeto** incluem:
 
-- configuração de colunas, cor, limite WIP e aprovação obrigatória;
+- configuração de colunas, cor e limite WIP;
 - ações em massa sobre tarefas;
-- cadeia de aprovações com sequência, decisão e observação;
-- delegação temporária de aprovador;
 - espelhamento de campos entre tarefas;
 - dependências entre projetos;
 - importação CSV/XLSX com prévia e mapeamento de colunas.
@@ -286,7 +261,7 @@ O [mapa técnico](.codex/README.md) detalha ações dos controllers, serviços, 
 
 1. **Antes de atualizar**: faça backup do Supabase, avalie o script de upgrade e teste em ambiente de homologação.
 2. **Banco**: aplique scripts como migrações; não cole trechos isolados sem transação e validação. O esquema principal é idempotente, mas upgrades têm ordem definida em `Database/README.md`.
-3. **Após atualizar**: valide login, acesso RLS de usuário comum, criação/atribuição, aceite, handoff, dependências, checklist, arquivamento, conversa/anexos e faturamento.
+3. **Após atualizar**: valide login, acesso RLS de usuário comum, criação/atribuição, handoff, dependências, checklist, arquivamento, conversa/anexos e faturamento.
 4. **Observabilidade**: logs da aplicação vão para console e debug. Investigue erros de RPC/PostgREST e as mensagens de validação retornadas nas telas.
 5. **Custo e dados**: revise contratos antes de aprovar horas; snapshots de custo/venda em `time_logs` preservam o histórico mesmo quando a taxa atual muda.
 
@@ -304,7 +279,7 @@ Na verificação deste manual, os 14 testes foram aprovados.
 2. Cadastrar clientes e contratos, quando houver cobrança.
 3. Configurar capacidade semanal, feriados e ausências.
 4. Criar projeto, período planejado, orçamento, saúde e colunas.
-5. Configurar WIP, aprovações, automações e dependências necessárias.
+5. Configurar WIP, automações e dependências necessárias.
 6. Criar/importar tarefas com responsáveis, estimativas, prazo e critérios de aceite.
 7. Orientar executores a trabalhar por **Meu trabalho**, registrar horas e concluir handoffs.
 8. Monitorar riscos/capacidade, aprovar horas e gerar faturas por período.

@@ -10,8 +10,8 @@ A rota convencional é `/{controller}/{action}/{id?}`. `Dashboard/Index` é o de
 | `AuthController.cs` | Anônimo | `Login` valida credenciais e cria cookie, `Logout` encerra a sessão, `ForgotPassword` dispara recuperação, `ResetPassword` usa o token de recuperação e `AccessDenied` exibe acesso negado. | `AuthService`, `Views/Auth/` |
 | `AutomationsController.cs` | Sessão e gestão do quadro indicado | `Index` abre editor por `boardId`, `Save`, `Toggle`, `Delete` gerem regras daquele projeto. | `WorkspaceService` + `BoardOperationsService`, `Views/Automations/` |
 | `BillingController.cs` | `FinanceAccess` | `Index` abre o período. `SaveContract`/`DeleteContract` gerem contratos. `ReviewLog`, `DeletePendingLog`, `ReopenLog` e `ReverseInvoiceAndDeleteLog` tratam horas. `GenerateInvoice`, `UpdateInvoice` e `DeleteCancelledInvoice` tratam faturas. `CleanDemoScenario` usa a rotina SQL específica de limpeza de demonstração. | `BillingService`, `Views/Billing/` |
-| `BoardOperationsController.cs` | Sessão, com escopo de gestão por operação e exceção de decisão conforme aprovador/substituto | `Index`, `SaveColumns`, `Bulk` operam colunas e tarefas em massa. `AddApproval`, `DeleteApproval`, `DecideApproval` gerem etapas. `AddDelegation`/`DeleteDelegation`, `AddMirror`/`DeleteMirror`, `AddCrossDependency`/`DeleteCrossDependency` mantêm substituições, espelhos e vínculos externos. `Import`, `PreviewImport`, `CommitImport` fazem importação CSV/XLSX com prévia e mapeamento. | `BoardOperationsService`, `Views/BoardOperations/` |
-| `BoardsController.cs` | Sessão e acesso aos dados/ações do quadro ou tarefa | `Index`, `Create`, `Details`, `UpdateBoard`, `DeleteBoard`, `RestoreBoard`, `PermanentlyDeleteBoard` listam e mantêm projetos. `CreateTask`, `CreateSubtask`, `UpdateTask`, `MoveTask`, `UpdateTaskSchedule`, `DeleteTask`, `RestoreTask`, `PermanentlyDeleteTask`, `ArchiveAndPermanentlyDeleteTask` mantêm tarefas. `DecideApproval` decide etapa. `AddComment`, `UpdateComment`, `DeleteComment`, `CommentAttachment`, `AddTaskFile`, `TaskFile` tratam conversa e arquivos. `AddTimeLog`, `AddChecklistItem`, `ToggleChecklistItem`, `DeleteChecklistItem` tratam horas e checklist. | `BoardService`, `Views/Boards/` e modais compartilhados |
+| `BoardOperationsController.cs` | Sessão, com escopo de gestão por operação | `Index`, `SaveColumns`, `Bulk` operam colunas e tarefas em massa. `AddMirror`/`DeleteMirror`, `AddCrossDependency`/`DeleteCrossDependency` mantêm espelhos e vínculos externos. `Import`, `PreviewImport`, `CommitImport` fazem importação CSV/XLSX com prévia e mapeamento. | `BoardOperationsService`, `Views/BoardOperations/` |
+| `BoardsController.cs` | Sessão e acesso aos dados/ações do quadro ou tarefa | `Index`, `Create`, `Details`, `UpdateBoard`, `DeleteBoard`, `RestoreBoard`, `PermanentlyDeleteBoard` listam e mantêm projetos. `CreateTask`, `CreateSubtask`, `UpdateTask`, `MoveTask`, `UpdateTaskSchedule`, `DeleteTask`, `RestoreTask`, `PermanentlyDeleteTask`, `ArchiveAndPermanentlyDeleteTask` mantêm tarefas. `AddComment`, `UpdateComment`, `DeleteComment`, `CommentAttachment`, `AddTaskFile`, `TaskFile` tratam conversa e arquivos. `AddTimeLog`, `AddChecklistItem`, `ToggleChecklistItem`, `DeleteChecklistItem` tratam horas e checklist. | `BoardService`, `Views/Boards/` e modais compartilhados |
 | `DashboardController.cs` | Sessão | `Index` direciona gestores e administradores ao Painel de gestão e os demais usuários a Meu trabalho. | Redirecionamento |
 | `ExecutiveController.cs` | `ManagerOrAdmin` | `Index` agrega desempenho, carga, custo e margem por intervalo de meses. | `ReportingService`, `Views/Executive/` |
 | `HomeController.cs` | Sem política explícita | `Index` redireciona para a entrada por papel, `Privacy` exibe privacidade e `Error` é usado pelo middleware fora de desenvolvimento. | `Views/Home/`, `Views/Shared/Error.cshtml` |
@@ -22,7 +22,7 @@ A rota convencional é `/{controller}/{action}/{id?}`. `Dashboard/Index` é o de
 | `ScheduleController.cs` | `ManagerOrAdmin` | `Index` mostra cronograma corporativo por intervalo. | `WorkManagementService`, `Views/Schedule/` |
 | `SearchController.cs` | Sessão | `Index` devolve resultados JSON de tarefas, comentários e arquivos, a partir de dois caracteres. | `EnterpriseService.SearchAsync`, topo compartilhado |
 | `SettingsController.cs` | Sessão | `Index` mostra perfil, `UpdateProfile` salva nome, `UpdateNotifications` altera preferências e `ChangePassword` valida e troca senha. | `WorkspaceService`, `WorkManagementService`, `AuthService`, `Views/Settings/` |
-| `WorkController.cs` | Sessão | `Index` monta Meu trabalho. `Handoff` repassa etapa, `Respond` aceita/recusa/conclui atribuição, `ReturnWithQuestion` devolve com dúvida, `Review` decide aceite final ou ajustes. `AddDependency`/`DeleteDependency` mantêm pré-requisitos de tarefa. | `WorkManagementService`, `Views/Work/` e modal da tarefa |
+| `WorkController.cs` | Sessão | `Index` monta Meu trabalho. `Handoff` repassa etapa, `Respond` conclui ou devolve atribuição, `ReturnWithQuestion` devolve com dúvida e `FinishTesting` registra resultado de teste. `AddDependency`/`DeleteDependency` mantêm pré-requisitos de tarefa. | `WorkManagementService`, `Views/Work/` e modal da tarefa |
 
 ## Serviços
 
@@ -31,7 +31,7 @@ A rota convencional é `/{controller}/{action}/{id?}`. `Dashboard/Index` é o de
 | `SupabaseClientFactory.cs` | Cria clientes anônimo, autenticado e privilegiado. Compartilha o cliente autenticado e a sessão renovada dentro da requisição. |
 | `AuthService.cs` | Login Supabase, validação de perfil ativo, logout, solicitação de recuperação, redefinição e troca de senha. |
 | `BoardService.cs` | CRUD e detalhes de quadro, tarefas e subtarefas, movimentação e reagendamento, arquivamento/restauração, histórico, conversa, anexos, arquivos, checklist e apontamentos. Orquestra RPCs atômicas e armazenamento privado. |
-| `BoardOperationsService.cs` | Escopo de gestão, colunas e WIP, ações em massa, aprovações e substituições, espelhos, dependências entre projetos e importação. |
+| `BoardOperationsService.cs` | Escopo de gestão, colunas e WIP, ações em massa, espelhos, dependências entre projetos e importação. |
 | `WorkspaceService.cs` | Perfil, organização, equipes, clientes, usuários e taxas. Mantém o editor de automação por projeto. Tem métodos de notificação, enquanto os endpoints da central atual chamam `WorkManagementService`. |
 | `WorkManagementService.cs` | Monta Meu trabalho, preferências/notificações e chama RPCs de atribuição e revisão. Calcula carga e riscos no Painel de gestão, delimita o acesso ao detalhe por pessoa e monta o cronograma. Persiste capacidade e dependências de tarefa. |
 | `EnterpriseService.cs` | Agrega visão de planejamento, capacidade, prazos e custos. Mantém calendário, baselines, dependências de portfólio, modelos e recorrências. Chama `search_workspace`. |
@@ -44,10 +44,10 @@ Entidades `BaseModel` mapeiam contratos PostgREST por atributos `[Table]`, `[Col
 
 | Arquivo em `Models/` | Tipos e finalidade |
 |---|---|
-| `Board.cs` | `Board` → `boards`, com dono, perfil, planejamento, orçamento e estado. `BoardColumnSetting` representa o JSON de colunas, incluindo WIP e aprovação. |
+| `Board.cs` | `Board` → `boards`, com dono, perfil, planejamento, orçamento e estado. `BoardColumnSetting` representa o JSON de colunas, incluindo WIP. |
 | `PulseTask.cs` | `PulseTask` → `tasks`, com quadro, coluna, estado de fluxo, datas, executor e responsável final, bloqueio, SLA, subtarefa, recorrência, esforço e `RowVersion`. |
 | `ActivityLog.cs` | `ActivityLog` → `activity_log`, eventos de auditoria do quadro/tarefa. |
-| `BoardDetailsViewModel.cs` | `BoardDetailsViewModel` agrega tarefas ativas/arquivadas, colunas, pessoas, clientes, conversa, horas, checklists, dependências internas/externas, aprovações, arquivos e modelos. Expõe permissões para apresentação. |
+| `BoardDetailsViewModel.cs` | `BoardDetailsViewModel` agrega tarefas ativas/arquivadas, colunas, pessoas, clientes, conversa, horas, checklists, dependências internas/externas, arquivos e modelos. Expõe permissões para apresentação. |
 | `Column.cs` | `Column`, agrupador de tarefas da interface do quadro. |
 | `ErrorViewModel.cs` | `ErrorViewModel`, carrega o identificador da requisição na tela de erro. |
 | `WorkspaceModels.cs` | `Profile` → `profiles`, `Team` → `teams`, `UserRate` → `user_rates`, `ClientAccount` → `clients`, `TimeLog` → `time_logs`, `TaskCollaborator` → `task_collaborators`, `TaskComment` → `task_comments`, `TaskCommentAttachment` → `task_comment_attachments`, `TaskChecklist` → `task_checklists`, `AutomationRule` → `automations`. `CommentImageUpload`, `CommentAttachmentContent` e `TaskCommentSubmissionResult` transportam bytes/metadados ou resultado da gravação. |
@@ -75,3 +75,5 @@ O painel usa `ManagementViewModel` e `ManagementPersonWorkload` para os indicado
 | `wwwroot/lib/dhtmlx-gantt/` | Distribuição local do DHTMLX Gantt Community 10.1.0 (MIT), usada apenas no Cronograma. |
 | `wwwroot/js/board-operations.js` | Interações da tela de operações do projeto. |
 | `wwwroot/css/site.css` | Folha de estilos compartilhada carregada pelo layout, junto de Tailwind, Lucide e dos estilos do Frappe Gantt via CDN. |
+
+`Domain/TaskCompletionRules.cs` decide conclusão ou retorno. `Services/WorkManagementService.Testing.cs` e `Views/Work/_TestActions.cshtml` tratam os resultados de teste.

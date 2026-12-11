@@ -141,9 +141,6 @@ public class BoardService
             .Filter("task_id", Postgrest.Constants.Operator.In, taskIdFilter).Get();
         var files = await client.From<TaskFile>()
             .Filter("task_id", Postgrest.Constants.Operator.In, taskIdFilter).Get();
-        var approvalSteps = await client.From<TaskApprovalStep>()
-            .Filter("task_id", Postgrest.Constants.Operator.In, taskIdFilter).Get();
-        var approvalDelegations = await client.From<ApprovalDelegation>().Get();
         var templates = await client.From<TaskTemplate>().Where(x => x.IsActive == true).Get();
         var ownerTeamId = profiles.Models.FirstOrDefault(x => x.Id == board.OwnerId)?.TeamId;
         var boardDependencies = dependencies.Models.Where(x => taskIds.Contains(x.TaskId)).ToList();
@@ -190,17 +187,11 @@ public class BoardService
             ,ExternalDependencyTasks = externalDependencyTasks
             ,ExternalDependencyBoards = externalDependencyBoards
             ,Files = files.Models.Where(x => taskIds.Contains(x.TaskId)).OrderByDescending(x => x.CreatedAt).ToList()
-            ,ApprovalSteps = approvalSteps.Models.Where(x => taskIds.Contains(x.TaskId)).OrderBy(x => x.Sequence).ToList()
-            ,ApprovalDelegations = approvalDelegations.Models.ToList()
             ,TaskTemplates = templates.Models.Where(x =>
                 (!x.BoardId.HasValue || x.BoardId == boardId) &&
                 (!x.TeamId.HasValue || x.TeamId == ownerTeamId)).OrderBy(x => x.Name).ToList()
         };
     }
-
-    public async Task DecideApprovalAsync(Guid stepId, string decision, string? note) =>
-        await (await _clientFactory.CreateForCurrentUserAsync()).Rpc("decide_task_approval",
-            new { p_step_id = stepId, p_decision = decision, p_note = note });
 
     public async Task<bool> UpdateBoardAsync(
         Guid boardId,
@@ -732,7 +723,7 @@ public class BoardService
         exception.Content?.Contains("\"code\":\"PGRST205\"", StringComparison.OrdinalIgnoreCase) == true &&
         exception.Content.Contains("task_comment_attachments", StringComparison.OrdinalIgnoreCase);
 
-    private static string PostgrestMessage(Postgrest.Exceptions.PostgrestException exception, string fallback)
+    internal static string PostgrestMessage(Postgrest.Exceptions.PostgrestException exception, string fallback)
     {
         if (string.IsNullOrWhiteSpace(exception.Content)) return fallback;
         if (exception.Content.Contains("row-level security", StringComparison.OrdinalIgnoreCase))

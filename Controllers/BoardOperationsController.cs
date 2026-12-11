@@ -26,7 +26,7 @@ public class BoardOperationsController : Controller
         if (!await CanManageBoardAsync(boardId)) return Forbid();
         try
         {
-            var approvalFlags = Enumerable.Range(0, columnId.Count).Select(i => requiresApproval.Contains(i)).ToList();
+            var approvalFlags = Enumerable.Repeat(false, columnId.Count).ToList();
             await _service.SaveColumnsAsync(boardId, columnId, title, color, wipLimit, approvalFlags);
             TempData["Success"] = "Colunas, cores e limites de trabalho atualizados.";
         }
@@ -41,52 +41,6 @@ public class BoardOperationsController : Controller
         if (!await CanManageBoardAsync(boardId)) return Forbid();
         try { await _service.BulkActionAsync(boardId, taskIds, action, assignedTo, status, dueDate, priority); return Json(new { success = true }); }
         catch (Exception ex) { return BadRequest(new { success = false, message = ex.Message }); }
-    }
-
-    [HttpPost]
-    public async Task<IActionResult> AddApproval(Guid boardId, Guid taskId, int sequence, Guid approverId)
-    {
-        if (!await CanManageBoardAsync(boardId)) return Forbid();
-        try { await _service.AddApprovalStepAsync(boardId, taskId, sequence, approverId); TempData["Success"] = "Etapa de aprovação adicionada."; }
-        catch (Exception ex) { TempData["Error"] = ex.Message; }
-        return RedirectToAction(nameof(Index), new { id = boardId });
-    }
-
-    [HttpPost]
-    public async Task<IActionResult> DecideApproval(Guid boardId, Guid stepId, string decision, string? note)
-    {
-        if (!await CanManageBoardAsync(boardId)) return Forbid();
-        try { await _service.DecideApprovalAsync(boardId, stepId, decision, note); TempData["Success"] = "Decisão registrada."; }
-        catch (Exception ex) { TempData["Error"] = ex.Message; }
-        return RedirectToAction(nameof(Index), new { id = boardId });
-    }
-
-    [HttpPost]
-    public async Task<IActionResult> DeleteApproval(Guid boardId, Guid id)
-    {
-        if (!await CanManageBoardAsync(boardId)) return Forbid();
-        try { await _service.DeleteApprovalStepAsync(boardId, id); TempData["Success"] = "Etapa de aprovação removida."; }
-        catch (Exception ex) { TempData["Error"] = ex.Message; }
-        return RedirectToAction(nameof(Index), new { id = boardId });
-    }
-
-    [HttpPost]
-    public async Task<IActionResult> AddDelegation(Guid boardId, Guid delegatorId, Guid substituteId, DateTime startsOn, DateTime endsOn)
-    {
-        if (!await CanManageBoardAsync(boardId)) return Forbid();
-        if (!UserId(out var userId)) return Unauthorized();
-        try { await _service.AddDelegationAsync(delegatorId, substituteId, startsOn, endsOn, userId); TempData["Success"] = "Substituição programada."; }
-        catch (Exception ex) { TempData["Error"] = ex.Message; }
-        return RedirectToAction(nameof(Index), new { id = boardId });
-    }
-
-    [HttpPost]
-    public async Task<IActionResult> DeleteDelegation(Guid boardId, Guid id)
-    {
-        if (!await CanManageBoardAsync(boardId)) return Forbid();
-        try { await _service.DeleteDelegationAsync(id); TempData["Success"] = "Substituição removida."; }
-        catch (Exception ex) { TempData["Error"] = ex.Message; }
-        return RedirectToAction(nameof(Index), new { id = boardId });
     }
 
     [HttpPost]

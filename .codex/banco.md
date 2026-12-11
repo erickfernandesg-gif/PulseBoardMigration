@@ -40,3 +40,5 @@
 - `pulseboard-operational-alerts` foi configurado para rodar a cada 10 minutos e `pulseboard-recurring-tasks` a cada 15 minutos. Confira sua execução no ambiente ao investigar alertas agendados ou recorrências. A geração recorrente pertence ao banco.
 
 Para validar mudanças de comportamento SQL em um ambiente de teste, use as verificações em [operação](operacao.md).
+
+As migrações de 11/12/2026 removem aceite e aprovação de entrega e criam o fluxo transacional de teste e retorno de etapas. `apply_task_completion_plan` valida autorização, versão e plano decidido em C#. `finish_task_test` devolve ao remetente o resultado OK ou as correções sem concluir a atividade. As migrações correspondentes foram aplicadas no Supabase PulseBoard.

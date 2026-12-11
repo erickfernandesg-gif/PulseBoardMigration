@@ -5,7 +5,7 @@ using PulseBoardMigration.Domain;
 
 namespace PulseBoardMigration.Services;
 
-public class WorkManagementService
+public partial class WorkManagementService
 {
     private readonly SupabaseClientFactory _clientFactory;
 
@@ -112,27 +112,34 @@ public class WorkManagementService
             p_estimated_minutes = Math.Max(0, estimatedMinutes),
             p_notes = notes?.Trim(),
             p_acceptance_criteria = acceptanceCriteria?.Trim(),
-            p_requires_acceptance = requiresAcceptance,
-            p_acceptance_by = requiresAcceptance ? acceptanceBy : null
+            p_requires_acceptance = false,
+            p_acceptance_by = (Guid?)null
         });
     }
 
     public async Task RespondAssignmentAsync(Guid assignmentId, string action, string? note)
     {
-        if (action is not ("accept" or "reject" or "complete"))
+        if (action != "complete")
         {
             throw new InvalidOperationException("Ação inválida.");
         }
-        if (action == "reject" && string.IsNullOrWhiteSpace(note))
-        {
-            throw new InvalidOperationException("Informe o motivo da recusa.");
-        }
 
         var client = await _clientFactory.CreateForCurrentUserAsync();
-        await client.Rpc("respond_task_assignment", new
+        var assignment = await client.From<TaskAssignment>().Where(x => x.Id == assignmentId).Single()
+            ?? throw new InvalidOperationException("Atribuição não encontrada ou sem acesso.");
+        var task = await client.From<PulseTask>().Where(x => x.Id == assignment.TaskId).Single()
+            ?? throw new InvalidOperationException("Atividade não encontrada ou sem acesso.");
+        var history = await client.From<TaskAssignment>().Where(x => x.TaskId == task.Id).Get();
+        var plan = TaskCompletionRules.Plan(assignment, task, history.Models);
+        await client.Rpc("apply_task_completion_plan", new
         {
             p_assignment_id = assignmentId,
-            p_action = action,
+            p_mode = plan.Mode,
+            p_expected_task_version = task.RowVersion,
+            p_return_to = plan.ReturnTo,
+            p_parent_assignment_id = plan.ParentAssignmentId,
+            p_previous_sender = plan.PreviousSender,
+            p_previous_assignment_id = plan.PreviousAssignmentId,
             p_note = note?.Trim()
         });
     }
@@ -150,26 +157,6 @@ public class WorkManagementService
             p_task_id = taskId,
             p_to_user_id = toUserId,
             p_question = question.Trim()
-        });
-    }
-
-    public async Task ReviewTaskAsync(Guid taskId, string action, string? note)
-    {
-        if (action is not ("approve" or "changes"))
-        {
-            throw new InvalidOperationException("Ação de revisão inválida.");
-        }
-        if (action == "changes" && string.IsNullOrWhiteSpace(note))
-        {
-            throw new InvalidOperationException("Descreva os ajustes solicitados.");
-        }
-
-        var client = await _clientFactory.CreateForCurrentUserAsync();
-        await client.Rpc("review_task", new
-        {
-            p_task_id = taskId,
-            p_action = action,
-            p_note = note?.Trim()
         });
     }
 

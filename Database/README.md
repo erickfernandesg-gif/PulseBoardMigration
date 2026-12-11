@@ -59,3 +59,5 @@ Os scripts de upgrade são idempotentes sempre que possível. Alterações de pr
 - A função `generate_billing_invoice` existe e a emissão de fatura ocorre em uma única transação.
 - Uma fatura em rascunho cancelada libera exatamente seus apontamentos; faturas emitidas ou pagas permanecem imutáveis e exigem estorno em processo separado.
 - Quando houver recorrências ativas, o job `pulseboard-recurring-tasks` está agendado e concluindo; não implemente um segundo executor na aplicação web.
+
+As migrações de teste e remoção de aceite em `supabase/migrations/20261211*.sql` já foram aplicadas ao Supabase PulseBoard. Para uma instalação nova, aplique-as após os upgrades e validações anteriores. Teste retorno de etapas e teste OK/correções antes da publicação.

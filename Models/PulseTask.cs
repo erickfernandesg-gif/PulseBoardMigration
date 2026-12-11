@@ -86,6 +86,8 @@ public class PulseTask : BaseModel
     [Column("custom_fields")]
     public Dictionary<string, object?> CustomFields { get; set; } = new();
 
+    public bool IsInTesting => CustomFields.ContainsKey("testing");
+
     [Column("sla_minutes")]
     public int? SlaMinutes { get; set; }
 
