@@ -44,3 +44,5 @@ O [manual do sistema](../MANUAL_DO_SISTEMA.md) descreve as ações do usuário. 
 4. `BillingRules` contém cálculos e regras de domínio usados pela aplicação. A RPC financeira e seus privilégios são a referência para a execução da transição no banco.
 
 Em uma rodada de teste, o testador registra OK ou descreve correções em Meu trabalho. Ambos os resultados retornam a atividade aberta ao remetente e à coluna de origem, com o resultado na conversa. A transição é protegida por `finish_task_test`.
+
+Nos detalhes da demanda, o responsável atual pode executar as mesmas ações de conclusão e teste de Meu trabalho. Após o formulário, o redirecionamento é restrito a caminhos locais.

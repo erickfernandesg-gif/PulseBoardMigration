@@ -56,7 +56,7 @@ public class WorkController : Controller
     }
 
     [HttpPost]
-    public async Task<IActionResult> FinishTesting(Guid taskId, Guid assignmentId, string result, string? note)
+    public async Task<IActionResult> FinishTesting(Guid taskId, Guid assignmentId, string result, string? note, string? returnUrl = null)
     {
         try
         {
@@ -67,11 +67,11 @@ public class WorkController : Controller
         {
             TempData["Error"] = exception.Message;
         }
-        return RedirectToAction(nameof(Index));
+        return !string.IsNullOrEmpty(returnUrl) && Url.IsLocalUrl(returnUrl) ? LocalRedirect(returnUrl) : RedirectToAction(nameof(Index));
     }
 
     [HttpPost]
-    public async Task<IActionResult> Respond(Guid assignmentId, string action, string? note)
+    public async Task<IActionResult> Respond(Guid assignmentId, string action, string? note, string? returnUrl = null)
     {
         try
         {
@@ -82,7 +82,7 @@ public class WorkController : Controller
         {
             TempData["Error"] = exception.Message;
         }
-        return RedirectToAction(nameof(Index));
+        return !string.IsNullOrEmpty(returnUrl) && Url.IsLocalUrl(returnUrl) ? LocalRedirect(returnUrl) : RedirectToAction(nameof(Index));
     }
 
     [HttpPost]

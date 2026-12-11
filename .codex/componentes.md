@@ -77,3 +77,5 @@ O painel usa `ManagementViewModel` e `ManagementPersonWorkload` para os indicado
 | `wwwroot/css/site.css` | Folha de estilos compartilhada carregada pelo layout, junto de Tailwind, Lucide e dos estilos do Frappe Gantt via CDN. |
 
 `Domain/TaskCompletionRules.cs` decide conclusão ou retorno. `Services/WorkManagementService.Testing.cs` e `Views/Work/_TestActions.cshtml` tratam os resultados de teste.
+
+O modal de detalhes apresenta as ações de conclusão e teste somente ao responsável da atribuição ativa; os formulários usam as ações autenticadas de Work.

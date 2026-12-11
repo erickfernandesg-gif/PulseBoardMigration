@@ -283,3 +283,5 @@ Na verificação deste manual, os 14 testes foram aprovados.
 6. Criar/importar tarefas com responsáveis, estimativas, prazo e critérios de aceite.
 7. Orientar executores a trabalhar por **Meu trabalho**, registrar horas e concluir handoffs.
 8. Monitorar riscos/capacidade, aprovar horas e gerar faturas por período.
+
+No topo de **Detalhes da demanda**, o responsável também pode concluir e devolver uma etapa ou registrar o resultado do teste, com OK ou correções.

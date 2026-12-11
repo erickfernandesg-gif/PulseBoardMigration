@@ -544,6 +544,9 @@ window.closeCreateTaskModal = () => {
 window.openTaskDetailsModal = element => {
     const get = name => element.dataset[name] || '';
     const taskId = get('taskId');
+    const actionContainer = document.getElementById('taskDetailsActions');
+    const actionTemplate = document.getElementById(`task-action-${taskId}`);
+    if (actionContainer) actionContainer.replaceChildren(...(actionTemplate ? [actionTemplate.content.cloneNode(true)] : []));
     const canEditTask = get('canEdit') === 'true';
     const editForm = document.getElementById('editTaskForm');
     editForm.reset();
