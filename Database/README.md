@@ -50,7 +50,7 @@ Os scripts de upgrade são idempotentes sempre que possível. Alterações de pr
 
 - Usuário comum visualiza apenas Boards em que participa.
 - Executor consegue aceitar, concluir, devolver e transferir uma atribuição.
-- Uma tarefa não conclui com dependência ou checklist pendente.
+- Uma tarefa não conclui com vínculo pendente entre projetos ou checklist pendente.
 - Arquivar preserva horas, comentários, arquivos e histórico.
 - Edição com `row_version` antiga é recusada.
 - A exclusão definitiva de tarefa ou Board com apontamentos é recusada; o registro deve permanecer arquivado.
@@ -61,3 +61,5 @@ Os scripts de upgrade são idempotentes sempre que possível. Alterações de pr
 - Quando houver recorrências ativas, o job `pulseboard-recurring-tasks` está agendado e concluindo; não implemente um segundo executor na aplicação web.
 
 As migrações de teste e remoção de aceite em `supabase/migrations/20261211*.sql` já foram aplicadas ao Supabase PulseBoard. Para uma instalação nova, aplique-as após os upgrades e validações anteriores. Teste retorno de etapas e teste OK/correções antes da publicação.
+
+Aplique `supabase/migrations/20261215115236_retire_internal_task_prerequisites.sql` após as migrações de 11/12. No PulseBoard foi aplicada como `20261215115414_retire_internal_task_prerequisites`: vínculos internos são preservados em histórico privado e deixam de bloquear; vínculos entre projetos permanecem. A migração e as regressões de teste e transferência foram validadas com rollback antes da aplicação.

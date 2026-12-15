@@ -101,20 +101,6 @@ public class WorkController : Controller
     }
 
     [HttpPost]
-    public async Task<IActionResult> AddDependency(Guid taskId, Guid dependsOnTaskId)
-    {
-        try
-        {
-            await _service.AddDependencyAsync(taskId, dependsOnTaskId);
-            return Json(new { success = true });
-        }
-        catch (Exception exception)
-        {
-            return BadRequest(new { success = false, message = exception.Message });
-        }
-    }
-
-    [HttpPost]
     public async Task<IActionResult> DeleteDependency(Guid dependencyId)
     {
         try

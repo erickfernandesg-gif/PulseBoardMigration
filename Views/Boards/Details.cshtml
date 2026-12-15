@@ -225,8 +225,10 @@
                     }
                 </div>
             </section>
+            @if (Model.Dependencies.Any(d => d.TaskId == task.Id))
+            {
             <section>
-                <h4 class="mb-2 text-xs font-bold uppercase text-slate-500">Pré-requisitos</h4>
+                <h4 class="mb-2 text-xs font-bold uppercase text-slate-500">Vínculos com outros projetos</h4>
                 <p class="mb-3 text-xs text-slate-500">Esta atividade só pode ser concluída quando as tarefas abaixo estiverem concluídas.</p>
                 <div class="space-y-2">
                 @foreach (var dependency in Model.Dependencies.Where(d => d.TaskId == task.Id))
@@ -238,9 +240,10 @@
                     var isComplete = prerequisite.Status == "done" || prerequisite.ArchivedAt.HasValue;
                     <div class="flex items-center gap-2 rounded-lg border border-slate-100 bg-slate-50 p-2 text-xs"><span class="h-2 w-2 rounded-full @(isComplete ? "bg-emerald-500" : "bg-amber-500")"></span><span class="min-w-0 flex-1"><strong class="block truncate">@prerequisite.Title</strong>@if (isExternal) { <span class="block truncate text-[10px] text-slate-400">Projeto externo: @(prerequisiteBoard?.Name ?? "Projeto indisponível")</span> }</span><span class="text-[10px] font-bold @(isComplete ? "text-emerald-600" : "text-amber-600")">@(prerequisite.ArchivedAt.HasValue ? "Arquivada" : prerequisite.Status == "done" ? "Concluída" : "Pendente")</span><button type="button" onclick="deleteDependency('@dependency.Id')" class="text-red-400" title="Remover dependência">×</button></div>
                 }
-                @if (!Model.Dependencies.Any(d => d.TaskId == task.Id)){<p class="text-xs italic text-slate-400">Nenhum pré-requisito.</p>}
+
                 </div>
             </section>
+            }
             <section>
                 <h4 class="mb-3 text-xs font-bold uppercase text-slate-500">Subtarefas</h4>
                 <div class="space-y-2">

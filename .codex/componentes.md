@@ -22,7 +22,7 @@ A rota convencional é `/{controller}/{action}/{id?}`. `Dashboard/Index` é o de
 | `ScheduleController.cs` | `ManagerOrAdmin` | `Index` mostra cronograma corporativo por intervalo. | `WorkManagementService`, `Views/Schedule/` |
 | `SearchController.cs` | Sessão | `Index` devolve resultados JSON de tarefas, comentários e arquivos, a partir de dois caracteres. | `EnterpriseService.SearchAsync`, topo compartilhado |
 | `SettingsController.cs` | Sessão | `Index` mostra perfil, `UpdateProfile` salva nome, `UpdateNotifications` altera preferências e `ChangePassword` valida e troca senha. | `WorkspaceService`, `WorkManagementService`, `AuthService`, `Views/Settings/` |
-| `WorkController.cs` | Sessão | `Index` monta Meu trabalho. `Handoff` repassa etapa, `Respond` conclui ou devolve atribuição, `ReturnWithQuestion` devolve com dúvida e `FinishTesting` registra resultado de teste. `AddDependency`/`DeleteDependency` mantêm pré-requisitos de tarefa. | `WorkManagementService`, `Views/Work/` e modal da tarefa |
+| `WorkController.cs` | Sessão | `Index` monta Meu trabalho. `Handoff` repassa etapa, `Respond` conclui ou devolve atribuição, `ReturnWithQuestion` devolve com dúvida e `FinishTesting` registra resultado de teste. `DeleteDependency` remove vínculos de tarefa existentes; o cadastro interno pelo modal foi retirado. | `WorkManagementService`, `Views/Work/` e modal da tarefa |
 
 ## Serviços
 

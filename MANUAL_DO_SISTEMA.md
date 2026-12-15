@@ -106,7 +106,7 @@ O fluxo recomendado é o seguinte:
 ### Executor
 
 1. Abra **Início** e resolva primeiro a seção “Precisa da minha atenção”.
-2. Consulte as atribuições em Meu trabalho e observe as dependências pendentes.
+2. Consulte as atribuições em Meu trabalho e observe os vínculos entre projetos pendentes.
 3. Abra a tarefa para consultar critérios, checklist, prazo, atividade e anexos.
 4. Registre horas na própria tarefa. Use descrição útil para que a aprovação e a fatura sejam auditáveis.
 5. Se não puder continuar, marque o bloqueio com motivo ou use **Devolver com dúvida**.
@@ -285,3 +285,5 @@ Na verificação deste manual, os 14 testes foram aprovados.
 8. Monitorar riscos/capacidade, aprovar horas e gerar faturas por período.
 
 No topo de **Detalhes da demanda**, o responsável também pode concluir e devolver uma etapa ou registrar o resultado do teste, com OK ou correções.
+
+O cadastro de pré-requisitos entre atividades do mesmo projeto foi removido. Vínculos antigos foram desativados e preservados em histórico protegido. Vínculos entre projetos continuam disponíveis em Operações do projeto.

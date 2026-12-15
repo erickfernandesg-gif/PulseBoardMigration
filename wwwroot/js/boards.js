@@ -181,7 +181,7 @@ function showMoveTaskError(message) {
 function initAjaxForms() {
     [
         'createTaskForm', 'editTaskForm', 'handoffTaskForm', 'deleteTaskForm',
-        'dependencyForm', 'returnQuestionForm', 'checklistForm', 'commentForm', 'timeLogForm',
+        'returnQuestionForm', 'checklistForm', 'commentForm', 'timeLogForm',
         'subtaskForm', 'taskFileForm'
     ].forEach(id => {
         const form = document.getElementById(id);
@@ -399,7 +399,7 @@ function selectTaskDetailsTab(tabName = 'summary') {
 
 function rememberTaskDetails(form, serverMessage) {
     const activityForms = ['commentForm', 'checklistForm', 'timeLogForm', 'subtaskForm', 'taskFileForm'];
-    const workflowForms = ['dependencyForm', 'returnQuestionForm', 'handoffTaskForm'];
+    const workflowForms = ['returnQuestionForm', 'handoffTaskForm'];
     const taskId = form.elements.namedItem('taskId')?.value || form.elements.namedItem('parentTaskId')?.value;
     if (!taskId || (!activityForms.includes(form.id) && !workflowForms.includes(form.id) && form.id !== 'editTaskForm')) return;
     sessionStorage.setItem('boards.reopenTask', JSON.stringify({
@@ -558,7 +558,7 @@ window.openTaskDetailsModal = element => {
     const handoffForm = document.getElementById('handoffTaskForm');
     handoffForm?.reset();
     if (handoffForm) clearFormError(handoffForm);
-    ['dependencyForm', 'returnQuestionForm', 'checklistForm', 'timeLogForm', 'subtaskForm', 'taskFileForm']
+    ['returnQuestionForm', 'checklistForm', 'timeLogForm', 'subtaskForm', 'taskFileForm']
         .forEach(formId => {
             const operationForm = document.getElementById(formId);
             operationForm?.reset();
@@ -594,10 +594,6 @@ window.openTaskDetailsModal = element => {
     document.querySelectorAll('.edit-collaborator').forEach(input =>
         input.checked = collaborators.includes(input.value));
     document.querySelectorAll('.task-id-target').forEach(input => input.value = taskId);
-    document.querySelectorAll('.dependency-task-option').forEach(option => {
-        option.disabled = option.value === taskId;
-        option.hidden = option.value === taskId;
-    });
     const replyTo = document.getElementById('CommentReplyTo');
     if (replyTo) replyTo.value = '';
     document.querySelectorAll('.comment-reply-option').forEach(option => {

@@ -427,27 +427,6 @@ public partial class WorkManagementService
         };
     }
 
-    public async Task AddDependencyAsync(Guid taskId, Guid dependsOnTaskId)
-    {
-        if (taskId == Guid.Empty || dependsOnTaskId == Guid.Empty || taskId == dependsOnTaskId)
-            throw new InvalidOperationException("Dependência inválida.");
-        var client = await _clientFactory.CreateForCurrentUserAsync();
-        var tasks = await client.From<PulseTask>().Get();
-        var task = tasks.Models.FirstOrDefault(x => x.Id == taskId && x.ArchivedAt == null);
-        var dependency = tasks.Models.FirstOrDefault(x => x.Id == dependsOnTaskId && x.ArchivedAt == null);
-        if (task == null || dependency == null)
-            throw new InvalidOperationException("As tarefas precisam existir e estar ativas.");
-        if (task.BoardId != dependency.BoardId)
-            throw new InvalidOperationException("Use Operações do projeto para criar dependências entre projetos diferentes.");
-        await client.From<TaskDependency>().Insert(new TaskDependency
-        {
-            TaskId = taskId,
-            DependsOnTaskId = dependsOnTaskId,
-            DependencyType = "finish_to_start",
-            CreatedAt = DateTime.UtcNow
-        });
-    }
-
     public async Task DeleteDependencyAsync(Guid dependencyId)
     {
         if (dependencyId == Guid.Empty) throw new InvalidOperationException("Dependência inválida.");

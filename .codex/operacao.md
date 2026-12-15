@@ -36,3 +36,5 @@
 Se uma mudança atravessar áreas, confira todas as entradas afetadas. Registre a nova responsabilidade, regra ou procedimento na seção correspondente e retire orientações obsoletas.
 
 Para o fluxo de testes, valide repasse, teste OK e devolução com correções, RLS e antiforgery. `Database/tests/acceptance_live_rollback.sql` e `Database/tests/handoff_plan_live_rollback.sql` executam verificações transacionais com rollback; o teste HTTP exige chave administrativa válida.
+
+A remoção dos pré-requisitos internos foi validada em transação com rollback antes da migração `20261215115414` no PulseBoard; o histórico fica privado e os vínculos entre projetos permanecem. Após atualizar a aplicação, teste também a tela de detalhes e as ações de teste com sessão autenticada.
