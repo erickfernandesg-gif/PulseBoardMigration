@@ -8,6 +8,7 @@ public class BoardDetailsViewModel
     public List<PulseTask> ArchivedTasks { get; set; } = new();
     public List<Column> Columns { get; set; } = new();
     public List<Profile> Profiles { get; set; } = new();
+    public List<Team> Teams { get; set; } = new();
     public List<ClientAccount> Clients { get; set; } = new();
     public List<TaskCollaborator> Collaborators { get; set; } = new();
     public List<TaskComment> Comments { get; set; } = new();

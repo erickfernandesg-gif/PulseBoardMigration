@@ -33,6 +33,8 @@ builder.Services.AddScoped<WorkManagementService>();
 builder.Services.AddScoped<BillingService>();
 builder.Services.AddScoped<EnterpriseService>();
 builder.Services.AddScoped<BoardOperationsService>();
+builder.Services.AddScoped<ISlaAlertStore, SupabaseSlaAlertStore>();
+builder.Services.AddScoped<SlaAlertRunner>();
 
 builder.Services.AddControllersWithViews(options =>
 {

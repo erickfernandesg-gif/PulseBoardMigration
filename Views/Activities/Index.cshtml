@@ -1,0 +1,100 @@
+@model ActivityGrid
+@{
+    ViewData["Title"] = "Atividades";
+    var boards = Model.Boards.ToDictionary(b => b.Id);
+    var visible = Model.Tasks.Where(t => boards.ContainsKey(t.BoardId) &&
+        (Model.Tab == "" || (Model.Tab == "mine" ? t.AssignedTo == Model.UserId : Model.TeamOf(t) == Model.Tab)));
+    var groups = visible.ToLookup(t => t.TargetMonth ?? "");
+    var annual = Model.Month == "all";
+    var months = annual ? Enumerable.Range(1, 12).Reverse().Select(m => $"{Model.Year:0000}-{m:00}")
+        : new[] { Model.Month == "none" ? "" : $"{Model.Year:0000}-{Model.Month}" };
+    var pt = System.Globalization.CultureInfo.GetCultureInfo("pt-BR");
+    DateTime? selected = int.TryParse(Model.Month, out var number) ? new DateTime(Model.Year, number, 1) : null;
+    var tabs = new List<(string Id, string Name)> { ("", "Geral"), ("mine", "Minhas atividades") };
+    tabs.AddRange(Model.Teams.OrderBy(t => t.Name).Select(t => (t.Id.ToString(), t.Name)));
+}
+<h1 class="mb-4 text-2xl font-bold">Cronograma geral</h1>
+<nav aria-label="Visões de atividades" class="mb-5 flex flex-wrap gap-2 border-b">
+@foreach (var tab in tabs)
+{
+    <a asp-action="Index" asp-route-year="@Model.Year" asp-route-month="@Model.Month" asp-route-tab="@tab.Id" class="px-3 py-2 @(Model.Tab == tab.Id ? "border-b-2 border-indigo-600 font-semibold text-indigo-700" : "")">@tab.Name</a>
+}
+</nav>
+<form method="get" asp-action="Index" class="mb-4 flex flex-wrap items-center gap-3">
+    <input type="hidden" name="tab" value="@Model.Tab">
+    <label>Ano <input class="w-24 rounded border p-2" type="number" min="1" max="9999" required name="year" value="@Model.Year"></label>
+    <label>Mês <select class="rounded border p-2" name="month">
+        @for (var i = 1; i <= 12; i++)
+        {
+            <option value="@i.ToString("00")" selected="@(Model.Month == i.ToString("00"))">@pt.DateTimeFormat.GetMonthName(i)</option>
+        }
+        <option value="all" selected="@annual">Todos os meses</option>
+        <option value="none" selected="@(Model.Month == "none")">Sem competência</option>
+    </select></label>
+    <button class="rounded bg-indigo-600 px-3 py-2 text-white">Aplicar</button>
+    @if (selected.HasValue)
+    {
+        foreach (var offset in new[] { -1, 1 })
+        {
+            if ((offset < 0 && selected.Value == DateTime.MinValue) || (offset > 0 && selected.Value.Year == 9999 && number == 12)) continue;
+            var adjacent = selected.Value.AddMonths(offset);
+            <a asp-action="Index" asp-route-tab="@Model.Tab" asp-route-year="@adjacent.Year" asp-route-month="@adjacent.ToString("MM")"
+               class="rounded border px-3 py-2" aria-label="@(offset < 0 ? "Mês anterior" : "Próximo mês")">@(offset < 0 ? "‹" : "›")</a>
+        }
+    }
+    <a asp-action="Index" asp-route-tab="@Model.Tab" class="text-indigo-700">Hoje</a>
+</form>
+<label>Quadro para novas atividades
+<select id="grid-board" class="rounded border p-2"><option value="">Atividades gerais</option>
+@foreach (var board in Model.Boards.Where(b => b.Status == "active"))
+{ <option value="@board.Id">@board.Name</option> }
+</select></label>
+<p id="grid-message" role="status" class="my-2 text-sm text-indigo-800"></p>
+<div id="activity-grid" data-url="@Url.Action("Save")" data-tab="@Model.Tab">
+@foreach (var month in months)
+{
+    <details open="@(!annual)" class="mb-4 rounded-lg border bg-white">
+    <summary class="cursor-pointer px-4 py-3 font-semibold text-indigo-800">@(DateTime.TryParseExact(month, "yyyy-MM", null, System.Globalization.DateTimeStyles.None, out var date) ? date.ToString("MMMM yyyy", new System.Globalization.CultureInfo("pt-BR")) : "Sem competência") · @groups[month].Count()</summary>
+    <div class="overflow-x-auto"><table class="w-full text-left text-sm"><thead class="bg-slate-100"><tr>
+    @foreach (var label in new[]{"Atividade","Responsável","Equipe","Cliente","Projeto","Status","Início","Fim","SLA (min)","Quadro"})
+    { <th class="px-2 py-2">@label</th> }
+    </tr></thead><tbody>
+    @foreach (var task in groups[month].OrderBy(t => t.Title))
+    {
+        var board = boards[task.BoardId];
+        var fields = new[] {
+            ("responsible","Responsável",task.AssignedTo?.ToString(), Model.People.Where(p => p.IsActive || p.Id == task.AssignedTo).Select(p => (p.Id.ToString(), p.FullName ?? p.Email))),
+            ("team","Equipe",Model.TeamOf(task),Model.Teams.Select(t => (t.Id.ToString(),t.Name))),
+            ("client","Cliente",task.ClientId?.ToString(),Model.Clients.Select(c => (c.Id.ToString(),c.Name))),
+            ("project","Projeto",task.CustomFields.GetValueOrDefault("activity_project")?.ToString(),ActivityGrid.Projects.Select(p => (p,p))),
+            ("status","Status",task.Status,board.Settings.Select(c => (c.Id,c.Title)))
+        };
+        <tr data-id="@task.Id" data-version="@task.RowVersion" class="border-t">
+        <td><div class="flex items-center gap-1">
+            <input aria-label="Atividade" class="min-w-60 p-2" data-field="title" maxlength="200" value="@task.Title">
+            <a asp-controller="Boards" asp-action="Details" asp-route-id="@board.Id" asp-route-taskId="@task.Id" asp-route-tab="activity"
+               target="_blank" rel="noopener" title="Detalhes e comentários (nova aba)"
+               aria-label="Ver detalhes e comentários de @task.Title em nova aba"
+               class="inline-flex items-center gap-1 rounded border px-2 py-1 text-xs font-semibold text-indigo-700 hover:bg-indigo-50">
+                <i data-lucide="message-square" class="h-4 w-4" aria-hidden="true"></i>Detalhes
+            </a>
+        </div></td>
+        @foreach (var (field,label,current,options) in fields)
+        {
+            <td><select aria-label="@label" class="w-full p-2" data-field="@field">
+            @if(field != "status"){ <option value="">—</option> }
+            @foreach (var (id,name) in options){ <option value="@id" selected="@(current == id)">@name</option> }
+            </select></td>
+        }
+        <td><input aria-label="Início" type="date" data-field="start" value="@task.StartDate?.ToString("yyyy-MM-dd")"></td>
+        <td><input aria-label="Fim" type="date" data-field="end" value="@task.DueDate?.ToString("yyyy-MM-dd")"></td>
+        <td>@if (task.CustomFields.GetValueOrDefault("activity_project")?.ToString() == "Suporte" || task.SlaMinutes.HasValue) { <input aria-label="SLA em minutos úteis" type="number" min="0" class="w-20 p-2" data-field="sla" value="@task.SlaMinutes"> } else { <span>—</span> }</td>
+        <td><a class="text-indigo-700" href="/Boards/Details/@board.Id?taskId=@task.Id">@board.Name</a></td></tr>
+    }
+    <tr><td colspan="10" class="border-t"><form class="flex gap-2 p-2" data-month="@month">
+    <input aria-label="Nova atividade" required maxlength="200" class="min-w-64 rounded border px-2" placeholder="Nome da atividade" name="title">
+    <button class="rounded bg-indigo-600 px-3 py-1 text-white">Adicionar atividade</button></form></td></tr>
+    </tbody></table></div></details>
+}
+</div>
+<script src="~/js/activity-grid.js" asp-append-version="true"></script>

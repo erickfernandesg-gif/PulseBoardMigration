@@ -91,8 +91,16 @@ public class PulseTask : BaseModel
     [Column("sla_minutes")]
     public int? SlaMinutes { get; set; }
 
+    [Column("sla_revision")]
+    public long SlaRevision { get; set; }
+
     [Column("sla_due_at")]
     public DateTime? SlaDueAt { get; set; }
+
+    public DateTime? SlaDueAtBrasilia => SlaDueAt.HasValue
+        ? TimeZoneInfo.ConvertTimeFromUtc(SlaDueAt.Value.Kind == DateTimeKind.Unspecified
+                ? DateTime.SpecifyKind(SlaDueAt.Value, DateTimeKind.Utc) : SlaDueAt.Value.ToUniversalTime(),
+            TimeZoneInfo.FindSystemTimeZoneById("America/Sao_Paulo")) : null;
 
     [Column("sla_level")]
     public string? SlaLevel { get; set; }

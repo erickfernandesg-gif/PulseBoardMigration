@@ -79,3 +79,5 @@ O painel usa `ManagementViewModel` e `ManagementPersonWorkload` para os indicado
 `Domain/TaskCompletionRules.cs` decide conclusão ou retorno. `Services/WorkManagementService.Testing.cs` e `Views/Work/_TestActions.cshtml` tratam os resultados de teste.
 
 O modal de detalhes apresenta as ações de conclusão e teste somente ao responsável da atribuição ativa; os formulários usam as ações autenticadas de Work.
+
+ActivitiesController, ActivityGrid, Views/Activities e activity-grid.js implementam a grade; _TableBoard usa a mesma gravação. SlaRules e SlaAlertProcessor decidem o prazo e os alertas; SlaDeadlineService, SlaAlertRunner e SupabaseSlaAlertStore coordenam o acesso transacional. SlaJobsController autentica a chamada agendada.

@@ -1,5 +1,4 @@
 @model PulseBoardMigration.Models.BoardDetailsViewModel
-@{ var isServiceBoard = string.Equals(Model.Board.OperationProfile, "service", StringComparison.OrdinalIgnoreCase); }
 <div id="taskDetailsModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-950/60 p-4 backdrop-blur-sm">
     <div class="max-h-[94vh] w-full max-w-5xl overflow-y-auto rounded-2xl bg-white shadow-2xl">
         <div class="flex items-center justify-between border-b border-slate-100 p-6">
@@ -31,7 +30,7 @@
             <details class="md:col-span-3 rounded-xl border border-slate-200 bg-slate-50 p-4">
                 <summary class="cursor-pointer text-sm font-bold text-slate-700">Atendimento e exceções <span class="font-normal text-slate-400">— use somente quando necessário</span></summary>
                 <div class="mt-4 grid gap-4 md:grid-cols-3">
-                    @if (isServiceBoard) { <div class="md:col-span-2"><label class="label">SLA de atendimento (minutos)</label><input id="EditSlaMinutes" type="number" min="0" name="slaMinutes" class="field" placeholder="Ex.: 240" /><p class="mt-1 text-xs text-slate-400">Tempo-alvo de atendimento; não mede esforço estimado nem prazo de entrega.</p></div> }
+                    <div id="taskSlaField" class="hidden md:col-span-2"><label class="label">SLA de atendimento (minutos úteis)</label><input id="EditSlaMinutes" type="number" min="0" name="slaMinutes" class="field" placeholder="Ex.: 240" /><p class="mt-1 text-xs text-slate-400">Tempo-alvo de atendimento; não mede esforço estimado nem prazo de entrega.</p></div>
                     <div class="rounded-lg border border-red-100 bg-red-50 p-3"><label class="flex items-center gap-2 text-sm font-bold text-red-700"><input id="EditIsBlocked" type="checkbox" name="isBlocked" value="true" /> Esta demanda está bloqueada</label><input id="EditBlockerReason" name="blockerReason" maxlength="500" class="field mt-2" placeholder="Explique o que impede o andamento" /></div>
                 </div>
             </details>

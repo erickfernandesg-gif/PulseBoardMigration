@@ -287,3 +287,5 @@ Na verificação deste manual, os 14 testes foram aprovados.
 No topo de **Detalhes da demanda**, o responsável também pode concluir e devolver uma etapa ou registrar o resultado do teste, com OK ou correções.
 
 O cadastro de pré-requisitos entre atividades do mesmo projeto foi removido. Vínculos antigos foram desativados e preservados em histórico protegido. Vínculos entre projetos continuam disponíveis em Operações do projeto.
+
+Na grade Atividades e na Tabela do quadro, selecione Suporte na coluna Projeto para editar SLA em minutos úteis. O SLA também aparece em Detalhes → Resumo e planejamento → Atendimento e exceções. A contagem é de 9h às 18h, horário de Brasília, sem fins de semana e feriados aplicáveis; alterações de SLA iniciam nova rodada de alertas. O agendamento pode sofrer atrasos.

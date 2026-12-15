@@ -1,5 +1,6 @@
 using PulseBoardMigration.Models;
 using System.Text.Json;
+using PulseBoardMigration.Domain;
 
 #pragma warning disable CS8603 // Postgrest Set<T?> expression trees report nullable false positives.
 namespace PulseBoardMigration.Services;
@@ -109,6 +110,7 @@ public class BoardService
         // A bare boolean member (p => p.IsActive) cannot be translated to a REST filter.
         var profiles = await client.From<Profile>().Where(p => p.IsActive == true).Get();
         var clients = await client.From<ClientAccount>().Get();
+        var teams = await client.From<Team>().Get();
         var activeTasks = tasks.Models.Where(t => t.ArchivedAt == null).ToList();
         var taskIds = activeTasks.Select(t => t.Id).ToHashSet();
         // PostgREST exige ao menos um elemento na operação IN; um UUID vazio
@@ -175,6 +177,7 @@ public class BoardService
             ArchivedTasks = tasks.Models.Where(t => t.ArchivedAt != null).OrderByDescending(t => t.ArchivedAt).ToList(),
             Columns = settings.Select(s => new Column { Id = s.Id, Title = s.Title }).ToList(),
             Profiles = profiles.Models.OrderBy(p => p.FullName ?? p.Email).ToList(),
+            Teams = teams.Models.OrderBy(t => t.Name).ToList(),
             Clients = clients.Models.OrderBy(c => c.Name).ToList(),
             Collaborators = collaborators.Models.Where(x => taskIds.Contains(x.TaskId)).ToList(),
             Comments = comments.Models.Where(x => taskIds.Contains(x.TaskId)).OrderBy(x => x.CreatedAt).ToList(),
@@ -328,15 +331,17 @@ public class BoardService
             throw new InvalidOperationException("Tarefa não encontrada neste quadro.");
         }
 
-        var board = await client.From<Board>().Where(item => item.Id == task.BoardId).Single()
-            ?? throw new InvalidOperationException("Projeto não encontrado ou sem permissão.");
-        if (!string.Equals(board.OperationProfile, "service", StringComparison.OrdinalIgnoreCase))
+        // Conservar SLAs antigos e permitir configuração para atividades de suporte.
+        var isSupport = SlaRules.IsSupport(existingTask.CustomFields.GetValueOrDefault("activity_project")?.ToString());
+        if (!isSupport && existingTask.SlaMinutes == null)
             task.SlaMinutes = null;
+
+        var slaDue = await SlaDeadlineService.CalculateAsync(client, existingTask, task.SlaMinutes);
 
         await EnsureBoardAndStatusAsync(client, task.BoardId, task.Status);
         try
         {
-            await client.Rpc("update_task_atomic", new
+            await client.Rpc("update_task_with_sla_plan", new
             {
                 // The board may have reordered cards after the page was rendered. Use the version
                 // read immediately before the RPC so position-only changes do not block form edits.
@@ -350,7 +355,8 @@ public class BoardService
                 // longer editable because billing is contract/hour based.
                 p_planned_value = existingTask.PlannedValue, p_custom_fields = existingTask.CustomFields,
                 p_is_blocked = task.IsBlocked, p_blocker_reason = task.BlockerReason,
-                p_collaborator_ids = (collaboratorIds ?? Array.Empty<Guid>()).Where(id => id != Guid.Empty).Distinct().ToArray()
+                p_collaborator_ids = (collaboratorIds ?? Array.Empty<Guid>()).Where(id => id != Guid.Empty).Distinct().ToArray(),
+                p_sla_due_at = slaDue
             });
         }
         catch (Postgrest.Exceptions.PostgrestException exception)

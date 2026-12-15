@@ -283,8 +283,8 @@ public partial class WorkManagementService
         actor.IsActive && person.IsActive && (actor.Role == "admin" ||
             actor.Role == "manager" && actor.TeamId.HasValue && actor.TeamId == person.TeamId);
 
-    private static async Task<List<PulseTask>> ReadManagementTasksAsync(
-        Supabase.Client client, Guid? boardId = null, Guid? personId = null)
+    internal static async Task<List<PulseTask>> ReadManagementTasksAsync(
+        Supabase.Client client, Guid? boardId = null, Guid? personId = null, int? year = null, string? month = null)
     {
         const int pageSize = 250;
         var tasks = new List<PulseTask>();
@@ -296,6 +296,9 @@ public partial class WorkManagementService
                 .Order("id", Postgrest.Constants.Ordering.Ascending)
                 .Limit(pageSize);
             if (boardId.HasValue) query = query.Where(task => task.BoardId == boardId.Value);
+            if (month == "none") query = query.Filter("target_month", Postgrest.Constants.Operator.Is, "null");
+            else if (month == "all") query = query.Filter("target_month", Postgrest.Constants.Operator.Like, $"{year:0000}-%");
+            else if (month != null) query = query.Filter("target_month", Postgrest.Constants.Operator.Equals, $"{year:0000}-{month}");
             if (personId.HasValue) query = query.Where(task => task.AssignedTo == personId.Value);
             if (lastId.HasValue) query = query.Filter("id", Postgrest.Constants.Operator.GreaterThan, lastId.Value.ToString());
             var page = (await query.Get()).Models;

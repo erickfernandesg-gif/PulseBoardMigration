@@ -44,3 +44,5 @@ Para validar mudanças de comportamento SQL em um ambiente de teste, use as veri
 As migrações de 11/12/2026 removem aceite e aprovação de entrega e criam o fluxo transacional de teste e retorno de etapas. `apply_task_completion_plan` valida autorização, versão e plano decidido em C#. `finish_task_test` devolve ao remetente o resultado OK ou as correções sem concluir a atividade. As migrações correspondentes foram aplicadas no Supabase PulseBoard.
 
 A migração `20261215115236_retire_internal_task_prerequisites.sql` foi aplicada no PulseBoard como versão remota `20261215115414`. Ela move os vínculos entre atividades do mesmo projeto para `private.retired_internal_task_dependencies`, com RLS e acesso revogado, e impede recriação por clientes antigos; não altera vínculos entre projetos. A operação usa bloqueio e transação para copiar e desativar os registros de forma consistente.
+
+As migrações activity_support_sla, sla_apply_alert_plan e sla_deadline_plan preparam revisão, persistência atômica e versão do SLA. O prazo e o nível de alerta são calculados em C#. As RPCs restringem acesso e conferem concorrência; a troca do cron exige validação operacional.

@@ -7,5 +7,5 @@ namespace PulseBoardMigration.Controllers;
 public class DashboardController : Controller
 {
     public IActionResult Index() => RedirectToAction("Index",
-        User.IsInRole("admin") || User.IsInRole("manager") ? "Management" : "Work");
+        "Activities");
 }

@@ -5,12 +5,56 @@ document.addEventListener('DOMContentLoaded', () => {
     initAjaxForms();
     initTaskFormRules();
     initFilters();
+    initBoardTableEditing();
     initGanttControls();
     if (!restoreTaskDetailsAfterReload()) openTaskDetailsFromUrl();
 });
 
 function antiforgeryToken() {
     return document.querySelector('input[name="__RequestVerificationToken"]')?.value || '';
+}
+
+function initBoardTableEditing() {
+    const table = document.getElementById('board-activity-table');
+    const message = document.getElementById('board-table-message');
+    if (!table || !message) return;
+    let busy = false;
+    table.addEventListener('focusin', event => {
+        if (event.target.dataset.field) event.target.dataset.original = event.target.value;
+    });
+    table.addEventListener('keydown', event => {
+        if (!event.target.dataset.field) return;
+        if (event.key === 'Escape') { event.target.value = event.target.dataset.original; event.target.blur(); }
+        else if (event.key === 'Enter' && event.target.tagName === 'INPUT') event.target.blur();
+    });
+    table.addEventListener('change', async event => {
+        const input = event.target;
+        if (!input.dataset.field || busy || input.value === input.dataset.original) return;
+        if (input.dataset.field === 'title' && !input.value.trim()) {
+            input.value = input.dataset.original;
+            message.textContent = 'Informe o nome da atividade.';
+            return;
+        }
+        busy = true;
+        table.inert = true;
+        message.textContent = 'Salvando…';
+        const row = input.closest('tr');
+        const body = new URLSearchParams({ id: row.dataset.id, version: row.dataset.version,
+            field: input.dataset.field, value: input.value, __RequestVerificationToken: antiforgeryToken() });
+        try {
+            const response = await fetch(table.dataset.url, { method: 'POST', body });
+            if (!response.ok || response.redirected)
+                throw new Error(response.status === 400 ? (await response.text()).slice(0, 300) : 'Não foi possível salvar. Atualize a página e tente novamente.');
+            // Recarrega os cartões, métricas, filtros e dados do modal com a mesma versão.
+            persistBoardViewState();
+            window.location.reload();
+        } catch (error) {
+            input.value = input.dataset.original;
+            message.textContent = error.message || 'Não foi possível salvar.';
+            table.inert = false;
+            busy = false;
+        }
+    });
 }
 
 function formDataWithAntiforgery(form) {
@@ -587,6 +631,7 @@ window.openTaskDetailsModal = element => {
     document.getElementById('EditEstimatedMinutes').value = estimated % 60;
     const slaInput = document.getElementById('EditSlaMinutes');
     if (slaInput) slaInput.value = get('slaMinutes');
+    document.getElementById('taskSlaField')?.classList.toggle('hidden', get('activityProject') !== 'Suporte' && !get('slaMinutes'));
     document.getElementById('EditIsBlocked').checked = get('isBlocked') === 'true';
     document.getElementById('EditBlockerReason').value = get('blockerReason');
     document.getElementById('EditBlockerReason').required = get('isBlocked') === 'true';

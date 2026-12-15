@@ -1,42 +1,50 @@
 @model PulseBoardMigration.Models.BoardDetailsViewModel
 <div class="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+    <p id="board-table-message" role="status" aria-live="polite" class="px-3 text-sm text-indigo-800"></p>
     <div class="overflow-x-auto">
-        <table class="w-full text-left text-sm">
-            <thead class="border-b border-slate-200 bg-slate-50 text-xs font-bold uppercase text-slate-400">
-                <tr><th class="px-5 py-4">Tarefa</th><th class="px-5 py-4">Etapa</th><th class="px-5 py-4">Responsável</th><th class="px-5 py-4">Cliente</th><th class="px-5 py-4">Horas</th><th class="px-5 py-4">SLA</th><th class="px-5 py-4">Início</th><th class="px-5 py-4">Fim</th><th></th></tr>
+        <table id="board-activity-table" data-url="@Url.Action("Save", "Activities")" class="w-full text-left text-sm">
+            <thead class="border-b border-slate-200 bg-slate-100 text-xs font-bold text-slate-700">
+                <tr>@foreach (var label in new[] { "Atividade", "Responsável", "Equipe", "Cliente", "Projeto", "Status", "Início", "Fim", "Horas", "SLA" }) { <th class="whitespace-nowrap px-2 py-3">@label</th> }</tr>
             </thead>
             <tbody class="divide-y divide-slate-100">
-                @foreach (var task in Model.Tasks
-                    .OrderBy(task => task.DueDate ?? task.StartDate ?? DateTime.MaxValue)
-                    .ThenBy(task => task.StartDate ?? DateTime.MaxValue).ThenBy(task => task.Title))
-                {
-                    var profile = Model.Profile(task.AssignedTo);
-                    var client = Model.Client(task.ClientId);
-                    var collaboratorIds = Model.Collaborators.Where(c => c.TaskId == task.Id).Select(c => c.UserId);
-                    <tr class="task-filter-row hover:bg-slate-50" data-target-month="@task.TargetMonth" data-assigned-to="@task.AssignedTo" data-collaborators="@string.Join(",", collaboratorIds)">
-                        <td class="px-5 py-4"><div class="flex items-center gap-2">@if(task.IsBlocked){<i data-lucide="triangle-alert" class="h-4 w-4 text-red-500"></i>}<div><strong class="text-slate-900">@task.Title</strong><p class="max-w-xs truncate text-xs text-slate-400">@task.Description</p></div></div></td>
-                        <td class="px-5 py-4">@Model.Columns.FirstOrDefault(c => c.Id == task.Status)?.Title</td>
-                        <td class="px-5 py-4">@(profile?.FullName ?? "—")</td>
-                        <td class="px-5 py-4">@(client?.Name ?? "Interno")</td>
-                        <td class="px-5 py-4">@((task.TotalMinutesSpent / 60m).ToString("0.#")) / @((task.EstimatedMinutes / 60m).ToString("0.#"))</td>
-                        <td class="px-5 py-4 text-xs">@if (task.SlaDueAt.HasValue) { <span class="font-bold @(task.SlaLevel is "breached" or "escalated" ? "text-red-600" : task.SlaLevel == "warning" ? "text-amber-600" : "text-sky-700")">@task.SlaDueAt.Value.ToLocalTime().ToString("dd/MM HH:mm")</span> } else { <span class="text-slate-400">—</span> }</td>
-                        <td class="whitespace-nowrap px-5 py-4">@(task.StartDate?.ToString("dd/MM/yyyy") ?? "—")</td>
-                        <td class="whitespace-nowrap px-5 py-4">@(task.DueDate?.ToString("dd/MM/yyyy") ?? "—")</td>
-                        <td class="px-5 py-4 text-right">
-                            <button type="button" class="rounded-lg border border-slate-200 px-3 py-1 text-xs font-bold"
-                                    data-task-id="@task.Id" data-row-version="@task.RowVersion" data-can-edit="@Model.CanEditTask(task).ToString().ToLowerInvariant()" data-title="@task.Title" data-description="@task.Description"
-                                    data-status="@task.Status" data-priority="@task.Priority" data-assigned-to="@task.AssignedTo"
-                                    data-accountable-owner-id="@task.AccountableOwnerId" data-created-by="@task.CreatedBy"
-                                    data-board-owner-id="@Model.Board.OwnerId" data-current-user-id="@Model.CurrentUserId"
-                                    data-client-id="@task.ClientId" data-start-date="@(task.StartDate?.ToString("yyyy-MM-dd"))"
-                                    data-due-date="@(task.DueDate?.ToString("yyyy-MM-dd"))" data-target-month="@task.TargetMonth"
-                                    data-estimated-minutes="@task.EstimatedMinutes" data-sla-minutes="@task.SlaMinutes"
-                                    data-is-blocked="@task.IsBlocked.ToString().ToLowerInvariant()"
-                                    data-blocker-reason="@task.BlockerReason" data-collaborators="@string.Join(",", collaboratorIds)"
-                                    onclick="openTaskDetailsModal(this)">Editar</button>
-                        </td>
-                    </tr>
-                }
+            @foreach (var task in Model.Tasks.OrderBy(t => t.DueDate ?? t.StartDate ?? DateTime.MaxValue).ThenBy(t => t.StartDate ?? DateTime.MaxValue).ThenBy(t => t.Title))
+            {
+                var collaboratorIds = Model.Collaborators.Where(c => c.TaskId == task.Id).Select(c => c.UserId).ToList();
+                var team = task.CustomFields.TryGetValue("activity_team", out var teamValue) ? teamValue?.ToString() : Model.Profile(task.AssignedTo)?.TeamId?.ToString();
+                var project = task.CustomFields.GetValueOrDefault("activity_project")?.ToString();
+                var canEdit = Model.CanEditTask(task);
+                var fields = new[] {
+                    ("responsible", "Responsável", task.AssignedTo?.ToString(), Model.Profiles.Select(p => (p.Id.ToString(), p.FullName ?? p.Email))),
+                    ("team", "Equipe", team, Model.Teams.Select(t => (t.Id.ToString(), t.Name))),
+                    ("client", "Cliente", task.ClientId?.ToString(), Model.Clients.Select(c => (c.Id.ToString(), c.Name))),
+                    ("project", "Projeto", project, ActivityGrid.Projects.Select(p => (p, p))),
+                    ("status", "Status", task.Status, Model.Columns.Select(c => (c.Id, c.Title)))
+                };
+                <tr class="task-filter-row hover:bg-slate-50" data-id="@task.Id" data-version="@task.RowVersion" data-target-month="@task.TargetMonth" data-assigned-to="@task.AssignedTo" data-collaborators="@string.Join(",", collaboratorIds)">
+                    <td><div class="flex items-center gap-1 px-2">
+                        @if(task.IsBlocked){<i data-lucide="triangle-alert" class="h-4 w-4 shrink-0 text-red-500" aria-label="Atividade bloqueada"></i>}
+                        <input aria-label="Atividade" class="min-w-60 p-2 disabled:bg-transparent" data-field="title" maxlength="200" value="@task.Title" disabled="@(!canEdit)">
+                        <button type="button" class="inline-flex shrink-0 items-center gap-1 rounded border px-2 py-1 text-xs font-semibold text-indigo-700 hover:bg-indigo-50"
+                                data-task-id="@task.Id" data-row-version="@task.RowVersion" data-can-edit="@canEdit.ToString().ToLowerInvariant()" data-title="@task.Title" data-description="@task.Description"
+                                data-status="@task.Status" data-priority="@task.Priority" data-assigned-to="@task.AssignedTo" data-accountable-owner-id="@task.AccountableOwnerId" data-created-by="@task.CreatedBy"
+                                data-board-owner-id="@Model.Board.OwnerId" data-current-user-id="@Model.CurrentUserId" data-client-id="@task.ClientId" data-start-date="@(task.StartDate?.ToString("yyyy-MM-dd"))"
+                                data-due-date="@(task.DueDate?.ToString("yyyy-MM-dd"))" data-target-month="@task.TargetMonth" data-estimated-minutes="@task.EstimatedMinutes" data-sla-minutes="@task.SlaMinutes" data-activity-project="@project"
+                                data-is-blocked="@task.IsBlocked.ToString().ToLowerInvariant()" data-blocker-reason="@task.BlockerReason" data-collaborators="@string.Join(",", collaboratorIds)"
+                                onclick="openTaskDetailsModal(this)" aria-label="Detalhes de @task.Title"><i data-lucide="message-square" class="h-4 w-4" aria-hidden="true"></i>Detalhes</button>
+                    </div></td>
+                    @foreach (var (field, label, current, options) in fields)
+                    {
+                        <td><select aria-label="@label" class="w-full min-w-32 p-2 disabled:bg-transparent" data-field="@field" disabled="@(!canEdit)">
+                            @if (field != "status") { <option value="">—</option> }
+                            @foreach (var (id, name) in options) { <option value="@id" selected="@(current == id)">@name</option> }
+                        </select></td>
+                    }
+                    <td><input aria-label="Início" class="p-2 disabled:bg-transparent" type="date" data-field="start" value="@task.StartDate?.ToString("yyyy-MM-dd")" disabled="@(!canEdit)"></td>
+                    <td><input aria-label="Fim" class="p-2 disabled:bg-transparent" type="date" data-field="end" value="@task.DueDate?.ToString("yyyy-MM-dd")" disabled="@(!canEdit)"></td>
+                    <td class="whitespace-nowrap px-2">@((task.TotalMinutesSpent / 60m).ToString("0.#")) / @((task.EstimatedMinutes / 60m).ToString("0.#"))</td>
+                    <td class="whitespace-nowrap px-2 text-xs">@if (project == "Suporte" || task.SlaMinutes.HasValue) { <input aria-label="SLA em minutos úteis" title="SLA em minutos úteis" type="number" min="0" class="w-20 p-2" data-field="sla" value="@task.SlaMinutes" disabled="@(!canEdit)"> @if (task.SlaDueAt.HasValue) { <span>@task.SlaDueAtBrasilia?.ToString("dd/MM HH:mm")</span> } } else { <span class="text-slate-400">—</span> }</td>
+                </tr>
+            }
             </tbody>
         </table>
     </div>

@@ -48,3 +48,5 @@ Em uma rodada de teste, o testador registra OK ou descreve correções em Meu tr
 Nos detalhes da demanda, o responsável atual pode executar as mesmas ações de conclusão e teste de Meu trabalho. Após o formulário, o redirecionamento é restrito a caminhos locais.
 
 O cadastro de pré-requisitos internos foi retirado; os vínculos antigos foram preservados em histórico privado e não bloqueiam atividades. Vínculos entre projetos permanecem em operação.
+
+A grade de atividades e a tabela do quadro permitem editar SLA de atividades classificadas como Suporte. O cálculo do prazo e dos níveis de alerta está em C#, com 9h–18h no fuso de Brasília e feriados da equipe. A edição usa RPC transacional com versão; a rotina agendada usa endpoint autenticado e GitHub Actions.
