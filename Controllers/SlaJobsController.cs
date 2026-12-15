@@ -28,7 +28,6 @@ public sealed class SlaJobsController : Controller
         if (string.IsNullOrEmpty(configured) || configured.Length < 32 || string.IsNullOrEmpty(supplied) ||
             !CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(configured), Encoding.UTF8.GetBytes(supplied)))
             return Unauthorized();
-        var applied = await _runner.RunAsync(DateTimeOffset.UtcNow, cancellationToken);
-        return Ok(new { applied });
+        return Ok(await _runner.RunDetailedAsync(DateTimeOffset.UtcNow, cancellationToken));
     }
 }

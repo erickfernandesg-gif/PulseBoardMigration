@@ -15,6 +15,9 @@ public sealed class SupabaseSlaAlertStore : ISlaAlertStore
         [EnumeratorCancellation] CancellationToken cancellationToken)
     {
         var client = _factory.CreateServiceClient();
+        var probe = await client.Rpc("sla_worker_probe", new { });
+        if (string.IsNullOrWhiteSpace(probe.Content) || !JsonSerializer.Deserialize<bool>(probe.Content))
+            throw new InvalidOperationException("Credencial de monitoramento sem acesso ao banco.");
         var boards = (await ReadAllAsync<Board>(client, x => x.Id)).ToDictionary(x => x.Id);
         var profiles = (await ReadAllAsync<Profile>(client, x => x.Id)).ToDictionary(x => x.Id);
         var holidays = await ReadAllAsync<CompanyHoliday>(client, x => x.Id);
