@@ -49,16 +49,12 @@ public class BoardsController : Controller
     public async Task<IActionResult> Details(Guid id)
     {
         var model = await _boardService.GetBoardDetailsAsync(id);
-        if (model != null && TryUserId(out var userId)) model.CurrentUserId = userId;
-        return model == null ? NotFound() : View(model);
-    }
+        if (model == null) return NotFound();
 
-    [HttpPost]
-    public async Task<IActionResult> DecideApproval(Guid boardId, Guid stepId, string decision, string? note)
-    {
-        try { await _boardService.DecideApprovalAsync(stepId, decision, note); TempData["Success"] = "Decisão de aprovação registrada."; }
-        catch (Exception exception) { TempData["Error"] = exception.Message; }
-        return RedirectToAction(nameof(Details), new { id = boardId });
+        if (TryUserId(out var userId)) model.CurrentUserId = userId;
+        model.InitializeFilters(DateTime.UtcNow.ToString("yyyy-MM"),
+            Request.Query["filterMonth"].FirstOrDefault(), Request.Query["filterUser"].FirstOrDefault());
+        return View(model);
     }
 
     [HttpPost]
@@ -111,17 +107,35 @@ public class BoardsController : Controller
     {
         try
         {
-            if (!TryUserId(out var userId)) return Unauthorized();
-            var deleted = await _boardService.PermanentlyDeleteBoardAsync(
-                boardId, confirmationName, userId, User.IsInRole("admin"));
+            if (!TryUserId(out var actor)) return Unauthorized();
+            var deleted = await _boardService.PermanentlyDeleteBoardAsync(boardId, confirmationName, actor, User.IsInRole("admin"));
             TempData[deleted ? "Success" : "Error"] = deleted
                 ? "Projeto excluído definitivamente, incluindo suas tarefas e dados associados."
                 : "Projeto não encontrado ou sem permissão.";
         }
-        catch (Exception exception)
+        catch (InvalidOperationException exception)
+        {
+            TempData["Error"] = exception.Message;
+        }
+        catch (Postgrest.Exceptions.PostgrestException exception)
         {
             _logger.LogWarning(exception, "Exclusão definitiva rejeitada para o quadro {BoardId}", boardId);
-            TempData["Error"] = exception.Message;
+            var reason = BoardService.PostgrestMessage(exception, string.Empty);
+            TempData["Error"] = reason switch
+            {
+                _ when reason.Contains("apontamentos de horas", StringComparison.OrdinalIgnoreCase) =>
+                    "Não é possível excluir o projeto porque há tarefas com apontamentos de horas.",
+                _ when reason.Contains("pré-requisitos de atividades ativas", StringComparison.OrdinalIgnoreCase) =>
+                    "Não é possível excluir o projeto porque atividades ativas de outro projeto dependem de suas tarefas.",
+                _ when reason.StartsWith("O projeto foi renomeado.", StringComparison.Ordinal) =>
+                    "O projeto foi renomeado. Confirme o nome atual.",
+                _ => "Não foi possível excluir o projeto. Tente novamente."
+            };
+        }
+        catch (Exception exception)
+        {
+            _logger.LogWarning(exception, "Falha ao excluir definitivamente o quadro {BoardId}", boardId);
+            TempData["Error"] = "Não foi possível excluir o projeto. Tente novamente.";
         }
         return RedirectToAction(nameof(Index));
     }
@@ -137,6 +151,7 @@ public class BoardsController : Controller
         DateTime? dueDate,
         Guid? assignedTo,
         Guid? clientId,
+        string? activityProject,
         string? targetMonth,
         int? estimatedHours,
         int? estimatedMinutes,
@@ -169,7 +184,7 @@ public class BoardsController : Controller
                 ClientId = clientId,
                 TargetMonth = targetMonth,
                 EstimatedMinutes = ToEstimatedMinutes(estimatedHours, estimatedMinutes)
-            }, collaboratorIds ?? new List<Guid>());
+            }, collaboratorIds ?? new List<Guid>(), activityProject: activityProject, projectSupplied: Request.Form.ContainsKey("activityProject"));
 
             return Json(new
             {
@@ -201,6 +216,7 @@ public class BoardsController : Controller
         DateTime? dueDate,
         Guid? assignedTo,
         Guid? clientId,
+        string? activityProject,
         string? targetMonth,
         int? estimatedHours,
         int? estimatedMinutes,
@@ -243,7 +259,7 @@ public class BoardsController : Controller
                 SlaMinutes = slaMinutes.HasValue ? Math.Max(0, slaMinutes.Value) : null,
                 IsBlocked = isBlocked,
                 BlockerReason = blockerReason
-            }, collaboratorIds ?? new List<Guid>());
+            }, collaboratorIds ?? new List<Guid>(), activityProject: activityProject, projectSupplied: Request.Form.ContainsKey("activityProject"));
 
             return Json(new
             {
@@ -271,10 +287,15 @@ public class BoardsController : Controller
                           await _boardService.MoveTaskAsync(taskId, newColumnId, positionIndex);
             return Json(new { success, message = success ? null : "Não foi possível mover a tarefa." });
         }
+        catch (Postgrest.Exceptions.PostgrestException exception)
+        {
+            _logger.LogWarning(exception, "Movimentação rejeitada para {TaskId}", taskId);
+            return BadRequest(new { success = false, message = BoardService.PostgrestMessage(exception, "Não foi possível mover a atividade.") });
+        }
         catch (Exception exception)
         {
             _logger.LogWarning(exception, "Movimentação rejeitada para {TaskId}", taskId);
-            return BadRequest(new { success = false, message = exception.Message });
+            return BadRequest(new { success = false, message = "Não foi possível mover a atividade. Tente novamente." });
         }
     }
 
@@ -303,7 +324,7 @@ public class BoardsController : Controller
     public async Task<IActionResult> DeleteTask(Guid taskId)
     {
         try { return Json(new { success = await _boardService.DeleteTaskAsync(taskId) }); }
-        catch (Exception exception) { return BadRequest(new { success = false, message = exception.Message }); }
+        catch (Exception exception) { return TaskRemovalFailure(taskId, exception, "Não foi possível arquivar a tarefa."); }
     }
 
     [HttpPost]
@@ -323,8 +344,7 @@ public class BoardsController : Controller
         }
         catch (Exception exception)
         {
-            _logger.LogWarning(exception, "Exclusão definitiva rejeitada para a tarefa {TaskId}", taskId);
-            return BadRequest(new { success = false, message = exception.Message });
+            return TaskRemovalFailure(taskId, exception, "Não foi possível excluir a tarefa definitivamente.");
         }
     }
 
@@ -338,8 +358,20 @@ public class BoardsController : Controller
         }
         catch (Exception exception)
         {
-            return BadRequest(new { success = false, archived = false, message = exception.Message });
+            return TaskRemovalFailure(taskId, exception, "Não foi possível excluir a tarefa definitivamente.");
         }
+    }
+
+    private IActionResult TaskRemovalFailure(Guid taskId, Exception exception, string fallback)
+    {
+        _logger.LogWarning(exception, "Remoção rejeitada para a tarefa {TaskId}", taskId);
+        var message = exception switch
+        {
+            Postgrest.Exceptions.PostgrestException postgres => BoardService.TaskRemovalMessage(postgres, fallback),
+            InvalidOperationException invalid => invalid.Message,
+            _ => fallback
+        };
+        return BadRequest(new { success = false, message });
     }
 
     [HttpPost]
@@ -386,10 +418,14 @@ public class BoardsController : Controller
             var task = await _boardService.CreateSubtaskAsync(parentTaskId, userId, title, assignedTo, dueDate, estimatedMinutes);
             return Json(new { success = task != null });
         }
+        catch (InvalidOperationException exception)
+        {
+            return BadRequest(new { success = false, message = exception.Message });
+        }
         catch (Exception exception)
         {
             _logger.LogError(exception, "Falha ao criar subtarefa para a tarefa principal {ParentTaskId}", parentTaskId);
-            return BadRequest(new { success = false, message = exception.Message });
+            return StatusCode(500, new { success = false, message = "Não foi possível criar a subtarefa. Tente novamente." });
         }
     }
 

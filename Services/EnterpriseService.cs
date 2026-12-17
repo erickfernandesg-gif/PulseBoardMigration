@@ -233,6 +233,24 @@ public class EnterpriseService
     {
         if (predecessor == successor) throw new InvalidOperationException("Um projeto não pode depender dele mesmo.");
         var client = await _clientFactory.CreateForCurrentUserAsync();
+        var edges = new List<(Guid Predecessor, Guid Successor)>();
+        const int pageSize = 200;
+        Guid? after = null;
+        while (true)
+        {
+            var query = client.From<PortfolioDependency>()
+                .Order("id", Postgrest.Constants.Ordering.Ascending)
+                .Limit(pageSize);
+            if (after.HasValue)
+                query = query.Filter("id", Postgrest.Constants.Operator.GreaterThan, after.Value.ToString());
+            var page = (await query.Get()).Models;
+            edges.AddRange(page.Select(edge => (edge.PredecessorBoardId, edge.SuccessorBoardId)));
+            if (page.Count < pageSize) break;
+            after = page[^1].Id;
+        }
+        if (PlanningRules.WouldCreatePortfolioCycle(predecessor, successor, edges))
+            throw new InvalidOperationException("Esta dependência cria um ciclo no portfólio.");
+
         await client.Rpc<Guid>("add_portfolio_dependency", new
         {
             p_predecessor_board_id = predecessor, p_successor_board_id = successor,

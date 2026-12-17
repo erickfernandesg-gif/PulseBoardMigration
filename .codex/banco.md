@@ -34,9 +34,55 @@
 
 ## RLS, armazenamento e jobs
 
+- A migração `20261217204340_boards_catalog_visibility.sql` adiciona `list_board_summaries()` para a lista de projetos. A função exige perfil ativo e retorna ID, nome, descrição, situação, saúde e perfil de operação de todos os projetos, ordenados do mais recente ao mais antigo. A execução é concedida a `authenticated`. As políticas de acesso às tabelas continuam aplicadas às consultas de detalhes e às operações de alteração.
 - Trate os atributos PostgREST e os nomes/assinaturas das RPCs como contratos entre C# e SQL. Alterações de autorização devem considerar identidade, projeto, equipe, participação na tarefa e privilégios das funções.
 - Use o cliente da sessão para consultas e metadados. `ServiceRoleKey` é reservada às operações privilegiadas do servidor, como administração de identidade e acesso aos objetos privados após verificar a autorização aplicável. Mantenha a chave fora do Git e do navegador.
 - Os buckets privados são `task-chat` (imagens da conversa) e `task-files` (arquivos da tarefa). `BoardService` resolve o bucket pelo caminho armazenado ao baixar e remover arquivos. Arquivamento preserva os objetos. A exclusão definitiva remove objetos após a exclusão no banco, com tratamento de falha de Storage.
-- `pulseboard-operational-alerts` foi configurado para rodar a cada 10 minutos e `pulseboard-recurring-tasks` a cada 15 minutos. Confira sua execução no ambiente ao investigar alertas agendados ou recorrências. A geração recorrente pertence ao banco.
+- `pulseboard-operational-alerts` foi configurado para rodar a cada 10 minutos e `pulseboard-recurring-tasks` a cada 15 minutos. Confira sua execução no ambiente ao investigar alertas agendados ou recorrências. As rotinas atuais continuam no banco durante a validação dos executores em C#.
+
+A migração local `20261215140000_due_reminder_plans.sql` acrescenta `read_due_reminder_candidates` e `apply_due_reminder_plans`, ambas restritas a `service_role`. A leitura retorna candidatas paginadas por tarefa, com prazo em `timestamptz`, dados dos destinatários e preferências. Na aplicação de cada lote, a RPC bloqueia as tarefas para leitura, verifica prazo exato, versão, escopo do destinatário, estado e preferências, e insere as notificações na mesma transação. O índice de `notifications.deduplication_key` resolve conflitos com outros executores e com o cron operacional, que usa as mesmas chaves `due:` e `overdue:`. A migração preserva `ensure_due_notifications` para clientes anteriores e o cron operacional que também gera alertas de orçamento.
 
 Para validar mudanças de comportamento SQL em um ambiente de teste, use as verificações em [operação](operacao.md).
+
+A migração 20261210000100_activity_grid.sql cria as RPCs create_grid_activity e edit_grid_activity com RLS da sessão. O cadastro usa um quadro de rotina por proprietário ou um quadro escolhido. Equipe e classificação ficam em tasks.custom_fields (activity_team e activity_project). A edição bloqueia a linha, compara row_version e delega movimentações a move_task_atomic.
+
+A migração grid_planned_dates grava início e fim editados na grade à meia-noite de America/Sao_Paulo. Ambas as migrações da grade foram aplicadas no projeto PulseBoard em 10/12/2026.
+
+A migração 20261211000100_task_testing.sql usa tasks.custom_fields.testing para vincular a rodada ativa e a coluna de origem. As RPCs start_task_test e finish_task_test reutilizam o handoff e a resposta à atribuição em uma transação. Gatilhos protegem etapa, executor e atribuição da rodada contra alterações por outros caminhos.
+
+A migração `20261211163505_remove_task_acceptance_and_approvals.sql` desativa aceite e validação de entrega, inclusive a exigência legada em `validate_task_integrity`, preservando bloqueios de checklist e dependências; mantém o estado interno `accepted` por compatibilidade, sem decisão do usuário. Pendências passam a ativas, revisões abertas retornam ao executor quando identificado e etapas de aprovação abertas são canceladas preservando o histórico. Testes mantêm aprovação e devolução transacionais. Aplicada ao projeto PulseBoard em 11/12/2026 com versão remota `20261211170356`; a versão correspondente da aplicação ainda precisa ser publicada.
+
+A migração `20261211172239_return_completed_handoff.sql` liga atribuições transferidas à atribuição anterior e altera `respond_task_assignment` para devolver etapas ao remetente, sem concluir a tarefa nem mudar sua coluna. A migração `20261211172717_harden_handoff_return_origin.sql` impede forjar o remetente e exige uma atribuição anterior verificável; para registros antigos, procura a atribuição concluída mais recente do remetente. Se não encontrar, informa o usuário para transferir ao responsável adequado. A transação protege a troca de atribuição, responsável, histórico e alerta. Aplicadas ao projeto PulseBoard em 11/12/2026 como `20261211172615_return_completed_handoff` e `20261211172744_harden_handoff_return_origin`.
+
+`20261211181340_apply_task_completion_plan.sql` cria `apply_task_completion_plan`: recebe a decisão produzida por `TaskCompletionRules` e valida autorização, versão, estado e coerência do destino e da cadeia sob bloqueio antes de gravar. A rotina antiga `respond_task_assignment` é preservada para clientes anteriores enquanto a aplicação nova não for publicada; portanto a decisão legada ainda existe no banco durante a transição. Aplicada no PulseBoard em 11/12/2026 como `20261211181559_apply_task_completion_plan`.
+
+`20261211184231_return_test_result_to_sender.sql` altera `finish_task_test` para registrar OK ou correções e devolver a atividade aberta ao remetente, na coluna de origem, com histórico e cadeia preservados. A alteração do marcador, da atribuição, da tarefa e do resultado é transacional. Aplicada no PulseBoard em 11/12/2026 como `20261211184443_return_test_result_to_sender`.
+
+A migração `20261215115236_retire_internal_task_prerequisites.sql` foi aplicada no PulseBoard como versão remota `20261215115414`. Ela move os vínculos entre atividades do mesmo projeto para `private.retired_internal_task_dependencies`, com RLS e acesso revogado, e impede recriação por clientes antigos; não altera vínculos entre projetos. A operação usa bloqueio e transação para copiar e desativar os registros de forma consistente.
+
+Pendente: `20261215122412_activity_support_sla.sql` adiciona revisão protegida aos SLAs, permite editá-los na RPC da grade, preserva SLAs ao trocar o perfil do quadro e substitui a rotina agendada de alertas por limiares em tempo útil e deduplicação por revisão. O banco deve coordenar cálculo do prazo, revisão e inserção de alertas atomicamente entre requisições e o job concorrente. Não altera prazos já cadastrados. Validação com rollback não significa instalação.
+
+`20261215123841_sla_apply_alert_plan.sql` instala a RPC transacional restrita a `service_role`, presente no Supabase PulseBoard. Ela confere versão, prazo exato e revisão e insere o alerta com deduplicação. O prazo é um `timestamptz`, incluindo microssegundos. O C# decide o destinatário e o nível do alerta.
+
+Pendente: `20261215124431_sla_deadline_plan.sql` troca o cálculo do gatilho por gravação de prazo calculado em C#, com edição de tarefa e colaboradores em uma transação e `row_version`. Testada com rollback; ainda não aplicada.
+
+### Planos locais de recorrência, orçamento e operações
+
+| Migração local | Contrato |
+|---|---|
+| `20261215141000_recurring_task_plans.sql` | Leitura e gravação por `service_role`. Bloqueia regra e quadro, verifica as versões lidas e cria a ocorrência e avança a regra na mesma transação. A chave única continua sendo regra e instante da ocorrência. Uma colisão avança o calendário sem aumentar a contagem. |
+| `20261215142000_budget_alert_plans.sql` | Leitura e gravação por `service_role`. A soma usa o custo histórico dos apontamentos. A gravação verifica destinatário, preferência, orçamento, configuração e soma antes de inserir. A chave `budget:<quadro>:<faixa>` é compatível com o cron SQL. |
+| `20261215143000_task_test_result_plan.sql` | A sessão autenticada envia planos de repasse e teste com `row_version`. As RPCs conferem autorização, executor, rodada e cadeia e gravam em uma transação. |
+| `20261215144000_grid_date_plan.sql` | A sessão edita início ou fim já calculado pelo aplicativo. A RPC aplica RLS, acesso da tarefa e `row_version` sob bloqueio. |
+| `20261215145000_invoice_status_plan.sql` | Confere autorização e situação esperada sob bloqueio e executa a transição oficial, incluindo liberação dos apontamentos no cancelamento de rascunho. |
+| `20261215150000_invoice_draft_plan.sql` | Expõe à sessão autorizada as horas elegíveis. A gravação bloqueia o conjunto de horas, confere elegibilidade, valores e contrato, cria fatura e itens e vincula exatamente as horas verificadas. Usa a mesma trava por projeto, cliente e período do fluxo anterior. |
+
+`20261216102000_task_automation_plans.sql` mantém o gatilho síncrono como ponto de gravação. A sondagem observa as alterações candidatas e usa um gatilho diferido para devolver os dados ao servidor com rollback. A execução final aplica o plano C# depois de conferir a versão da tarefa e os dados usados na decisão. As observações são associadas à tarefa e à versão, inclusive em lotes. Uma operação incompleta ou com dados diferentes é revertida por inteiro. Gatilhos internos preservam o comportamento de espelhamento e deduplicação de alertas.
+
+`stage_task_automation` é restrita a `service_role`. O plano temporário fica em esquema privado, vinculado à identidade da sessão e à RPC, expira em dois minutos e é consumido na transação final. A chamada de gravação usa o token da sessão original, com as mesmas políticas RLS. Chamadas de clientes anteriores usam a execução SQL. O banco ainda captura a linha de base, impede ciclos no portfólio, registra as taxas históricas de horas e executa os estornos financeiros.
+
+A criação sem classificação Projeto, incluindo subtarefas, usa `create_task_atomic` com a sessão autenticada. A migração local 20261216110000_create_task_project.sql instala `create_task_with_project` para criar a tarefa e gravar a classificação na mesma transação quando informada. A edição continua usando update_task_with_sla_plan e row_version.
+
+Implemente novas decisões de negócio em C#. Ao substituir uma regra que já exista no banco, identifique os consumidores e retire a implementação antiga na transição validada. Preserve as garantias de integridade e as operações transacionais durante a troca.
+
+A migração `20261216123000_workspace_persistence.sql` retira as assinaturas antigas de movimentação, arquivamento, restauração e exclusão de tarefas, e as políticas de exclusão direta. As assinaturas substitutas são de uso exclusivo do servidor e recebem o ator validado pelo C# para os registros de auditoria. As políticas de leitura por sessão continuam válidas fora das leituras compartilhadas de projetos e tarefas feitas pelo backend. As rotinas mantêm a persistência transacional, a verificação de versão, as dependências e a proteção de apontamentos.

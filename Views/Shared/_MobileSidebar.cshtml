@@ -10,10 +10,10 @@
         {
             <a class="block rounded-lg p-3 hover:bg-slate-50" href="/Management">Painel de gestão</a>
         }
-        <a class="block rounded-lg p-3 hover:bg-slate-50" href="/Work">@(canManageMobile ? "Meu trabalho" : "Início")</a>
+        <a class="block rounded-lg p-3 hover:bg-slate-50" href="/Activities">Atividades</a><a class="block rounded-lg p-3 hover:bg-slate-50" href="/Work">Meu trabalho</a>
         <p class="px-3 pt-3 text-[10px] font-bold tracking-wider text-slate-400">PROJETOS</p>
         <a class="block rounded-lg p-3 hover:bg-slate-50" href="/Boards">Projetos</a>
-        @if(canManageMobile){<a class="block rounded-lg p-3 hover:bg-slate-50" href="/Schedule">Cronograma de entregas</a>
+        @if(canManageMobile){<a class="block rounded-lg p-3 hover:bg-slate-50" href="/Schedule/Calendar">Cronograma</a>
         <p class="px-3 pt-3 text-[10px] font-bold tracking-wider text-slate-400">FINANCEIRO</p>
         <a class="block rounded-lg p-3 hover:bg-slate-50" href="/Billing">Faturamento</a>
         <a class="block rounded-lg p-3 hover:bg-slate-50" href="/Reports">Indicadores</a>}

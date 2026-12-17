@@ -5,13 +5,18 @@ using PulseBoardMigration.Domain;
 
 namespace PulseBoardMigration.Services;
 
-public class WorkManagementService
+public partial class WorkManagementService
 {
     private readonly SupabaseClientFactory _clientFactory;
 
-    public WorkManagementService(SupabaseClientFactory clientFactory)
+    private readonly DueReminderService _dueReminders;
+    private readonly bool _useCSharpDueReminders;
+
+    public WorkManagementService(SupabaseClientFactory clientFactory, DueReminderService dueReminders, IConfiguration configuration)
     {
         _clientFactory = clientFactory;
+        _dueReminders = dueReminders;
+        _useCSharpDueReminders = configuration.GetValue<bool>("DueReminders:UseCSharpInNotifications");
     }
 
     public async Task<MyWorkViewModel> GetMyWorkAsync(Guid userId)
@@ -34,12 +39,18 @@ public class WorkManagementService
         };
     }
 
-    public async Task<List<UserNotification>> GetNotificationsAsync(Guid userId, int take = 40)
+    public async Task<List<UserNotification>> GetNotificationsAsync(Guid userId, int take = 40, CancellationToken cancellationToken = default)
     {
         var client = await _clientFactory.CreateForCurrentUserAsync();
         var preference = await GetNotificationPreferenceAsync(userId);
         if (!preference.InApp) return new List<UserNotification>();
-        await client.Rpc("ensure_due_notifications", new { });
+        if (preference.DueReminders)
+        {
+            if (_useCSharpDueReminders)
+                await _dueReminders.GenerateAsync(DateTimeOffset.UtcNow, userId, cancellationToken);
+            else
+                await client.Rpc("ensure_due_notifications", new { });
+        }
         var response = await client.From<UserNotification>()
             .Where(x => x.RecipientId == userId)
             .Get();
@@ -103,36 +114,44 @@ public class WorkManagementService
         }
 
         var client = await _clientFactory.CreateForCurrentUserAsync();
-        await client.Rpc("handoff_task", new
+        var task = await client.From<PulseTask>().Where(x => x.Id == taskId).Single()
+            ?? throw new InvalidOperationException("Atividade não encontrada ou sem acesso.");
+        if (task.IsInTesting) throw new InvalidOperationException("Encerre a rodada pela ação de teste.");
+        await _clientFactory.RunTaskMutationAsync(client, "apply_task_handoff_plan", new
         {
-            p_task_id = taskId,
+            p_task_id = taskId, p_version = task.RowVersion,
             p_to_user_id = toUserId,
             p_stage = stage.Trim(),
             p_due_date = dueDate,
             p_estimated_minutes = Math.Max(0, estimatedMinutes),
             p_notes = notes?.Trim(),
-            p_acceptance_criteria = acceptanceCriteria?.Trim(),
-            p_requires_acceptance = requiresAcceptance,
-            p_acceptance_by = requiresAcceptance ? acceptanceBy : null
+            p_acceptance_criteria = acceptanceCriteria?.Trim()
         });
     }
 
     public async Task RespondAssignmentAsync(Guid assignmentId, string action, string? note)
     {
-        if (action is not ("accept" or "reject" or "complete"))
+        if (action != "complete")
         {
             throw new InvalidOperationException("Ação inválida.");
         }
-        if (action == "reject" && string.IsNullOrWhiteSpace(note))
-        {
-            throw new InvalidOperationException("Informe o motivo da recusa.");
-        }
 
         var client = await _clientFactory.CreateForCurrentUserAsync();
-        await client.Rpc("respond_task_assignment", new
+        var assignment = await client.From<TaskAssignment>().Where(x => x.Id == assignmentId).Single()
+            ?? throw new InvalidOperationException("Atribuição não encontrada ou sem acesso.");
+        var task = await client.From<PulseTask>().Where(x => x.Id == assignment.TaskId).Single()
+            ?? throw new InvalidOperationException("Atividade não encontrada ou sem acesso.");
+        var history = await client.From<TaskAssignment>().Where(x => x.TaskId == task.Id).Get();
+        var plan = TaskCompletionRules.Plan(assignment, task, history.Models);
+        await _clientFactory.RunTaskMutationAsync(client, "apply_task_completion_plan", new
         {
             p_assignment_id = assignmentId,
-            p_action = action,
+            p_mode = plan.Mode,
+            p_expected_task_version = task.RowVersion,
+            p_return_to = plan.ReturnTo,
+            p_parent_assignment_id = plan.ParentAssignmentId,
+            p_previous_sender = plan.PreviousSender,
+            p_previous_assignment_id = plan.PreviousAssignmentId,
             p_note = note?.Trim()
         });
     }
@@ -145,7 +164,7 @@ public class WorkManagementService
             throw new InvalidOperationException("A dúvida deve ter no máximo 5.000 caracteres.");
 
         var client = await _clientFactory.CreateForCurrentUserAsync();
-        await client.Rpc("return_task_with_question", new
+        await _clientFactory.RunTaskMutationAsync(client, "return_task_with_question", new
         {
             p_task_id = taskId,
             p_to_user_id = toUserId,
@@ -153,28 +172,8 @@ public class WorkManagementService
         });
     }
 
-    public async Task ReviewTaskAsync(Guid taskId, string action, string? note)
-    {
-        if (action is not ("approve" or "changes"))
-        {
-            throw new InvalidOperationException("Ação de revisão inválida.");
-        }
-        if (action == "changes" && string.IsNullOrWhiteSpace(note))
-        {
-            throw new InvalidOperationException("Descreva os ajustes solicitados.");
-        }
-
-        var client = await _clientFactory.CreateForCurrentUserAsync();
-        await client.Rpc("review_task", new
-        {
-            p_task_id = taskId,
-            p_action = action,
-            p_note = note?.Trim()
-        });
-    }
-
     public async Task<ManagementViewModel?> GetManagementAsync(Guid userId, string? period,
-        Guid? teamId, Guid? boardId, string? focus)
+        Guid? teamId, Guid? boardId, string? focus, DateTime? month = null, Guid? personId = null, int? week = null)
     {
         var client = await _clientFactory.CreateForCurrentUserAsync();
         var current = await client.From<Profile>().Where(x => x.Id == userId).Single();
@@ -200,6 +199,13 @@ public class WorkManagementService
                 current.TeamId.HasValue && person.TeamId == current.TeamId))
             .Select(person => person.Id).ToHashSet();
         var projectTasks = await ReadManagementTasksAsync(client, boardId);
+        if (month.HasValue)
+        {
+            var report = await MonthlyAsync(client, month.Value, people, projectTasks, schedules, holidays,
+                absences, personId, week, boardId);
+            return new ManagementViewModel { IsAdmin = isAdmin, Teams = teams, Boards = boards,
+                TeamId = teamId, BoardId = boardId, Monthly = report };
+        }
         var visibleTasks = projectTasks
             .Where(task => task.AssignedTo is Guid id
                 ? personIds.Contains(id) || inactiveIds.Contains(id)
@@ -296,8 +302,8 @@ public class WorkManagementService
         actor.IsActive && person.IsActive && (actor.Role == "admin" ||
             actor.Role == "manager" && actor.TeamId.HasValue && actor.TeamId == person.TeamId);
 
-    private static async Task<List<PulseTask>> ReadManagementTasksAsync(
-        Supabase.Client client, Guid? boardId = null, Guid? personId = null)
+    internal static async Task<List<PulseTask>> ReadManagementTasksAsync(
+        Supabase.Client client, Guid? boardId = null, Guid? personId = null, int? year = null, string? month = null)
     {
         const int pageSize = 250;
         var tasks = new List<PulseTask>();
@@ -309,6 +315,9 @@ public class WorkManagementService
                 .Order("id", Postgrest.Constants.Ordering.Ascending)
                 .Limit(pageSize);
             if (boardId.HasValue) query = query.Where(task => task.BoardId == boardId.Value);
+            if (month == "none") query = query.Filter("target_month", Postgrest.Constants.Operator.Is, "null");
+            else if (month == "all") query = query.Filter("target_month", Postgrest.Constants.Operator.Like, $"{year:0000}-%");
+            else if (month != null) query = query.Filter("target_month", Postgrest.Constants.Operator.Equals, $"{year:0000}-{month}");
             if (personId.HasValue) query = query.Where(task => task.AssignedTo == personId.Value);
             if (lastId.HasValue) query = query.Filter("id", Postgrest.Constants.Operator.GreaterThan, lastId.Value.ToString());
             var page = (await query.Get()).Models;
@@ -385,8 +394,9 @@ public class WorkManagementService
     public async Task<CompanyScheduleViewModel> GetCompanyScheduleAsync(DateTime? from, DateTime? to)
     {
         var client = await _clientFactory.CreateForCurrentUserAsync();
-        var rangeStart = (from ?? DateTime.UtcNow.Date.AddDays(-7)).Date;
-        var rangeEnd = (to ?? rangeStart.AddDays(90)).Date;
+        var localToday = TimeZoneInfo.ConvertTimeBySystemTimeZoneId(DateTimeOffset.UtcNow, "America/Sao_Paulo").Date;
+        var rangeStart = (from ?? new DateTime(localToday.Year, localToday.Month, 1)).Date;
+        var rangeEnd = (to ?? rangeStart.AddMonths(1).AddDays(-1)).Date;
         if (rangeEnd <= rangeStart) rangeEnd = rangeStart.AddDays(30);
         var tasks = await client.From<PulseTask>().Get();
         var boards = await client.From<Board>().Get();
@@ -438,27 +448,6 @@ public class WorkManagementService
             Boards = boards.Models.ToList(),
             PortfolioDependencies = portfolioDependencies.Models.ToList()
         };
-    }
-
-    public async Task AddDependencyAsync(Guid taskId, Guid dependsOnTaskId)
-    {
-        if (taskId == Guid.Empty || dependsOnTaskId == Guid.Empty || taskId == dependsOnTaskId)
-            throw new InvalidOperationException("Dependência inválida.");
-        var client = await _clientFactory.CreateForCurrentUserAsync();
-        var tasks = await client.From<PulseTask>().Get();
-        var task = tasks.Models.FirstOrDefault(x => x.Id == taskId && x.ArchivedAt == null);
-        var dependency = tasks.Models.FirstOrDefault(x => x.Id == dependsOnTaskId && x.ArchivedAt == null);
-        if (task == null || dependency == null)
-            throw new InvalidOperationException("As tarefas precisam existir e estar ativas.");
-        if (task.BoardId != dependency.BoardId)
-            throw new InvalidOperationException("Use Operações do projeto para criar dependências entre projetos diferentes.");
-        await client.From<TaskDependency>().Insert(new TaskDependency
-        {
-            TaskId = taskId,
-            DependsOnTaskId = dependsOnTaskId,
-            DependencyType = "finish_to_start",
-            CreatedAt = DateTime.UtcNow
-        });
     }
 
     public async Task DeleteDependencyAsync(Guid dependencyId)

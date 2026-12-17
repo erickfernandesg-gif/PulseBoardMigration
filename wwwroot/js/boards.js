@@ -1,17 +1,61 @@
 document.addEventListener('DOMContentLoaded', () => {
     initTabs();
     initTaskDetailTabs();
+    initTaskActivity();
     initDragAndDrop();
     initAjaxForms();
     initTaskFormRules();
-    initHandoffValidation();
     initFilters();
+    initBoardTableEditing();
     initGanttControls();
     if (!restoreTaskDetailsAfterReload()) openTaskDetailsFromUrl();
 });
 
 function antiforgeryToken() {
     return document.querySelector('input[name="__RequestVerificationToken"]')?.value || '';
+}
+
+function initBoardTableEditing() {
+    const table = document.getElementById('board-activity-table');
+    const message = document.getElementById('board-table-message');
+    if (!table || !message) return;
+    let busy = false;
+    table.addEventListener('focusin', event => {
+        if (event.target.dataset.field) event.target.dataset.original = event.target.value;
+    });
+    table.addEventListener('keydown', event => {
+        if (!event.target.dataset.field) return;
+        if (event.key === 'Escape') { event.target.value = event.target.dataset.original; event.target.blur(); }
+        else if (event.key === 'Enter' && event.target.tagName === 'INPUT') event.target.blur();
+    });
+    table.addEventListener('change', async event => {
+        const input = event.target;
+        if (!input.dataset.field || busy || input.value === input.dataset.original) return;
+        if (input.dataset.field === 'title' && !input.value.trim()) {
+            input.value = input.dataset.original;
+            message.textContent = 'Informe o nome da atividade.';
+            return;
+        }
+        busy = true;
+        table.inert = true;
+        message.textContent = 'Salvando…';
+        const row = input.closest('tr');
+        const body = new URLSearchParams({ id: row.dataset.id, version: row.dataset.version,
+            field: input.dataset.field, value: input.value, __RequestVerificationToken: antiforgeryToken() });
+        try {
+            const response = await fetch(table.dataset.url, { method: 'POST', body });
+            if (!response.ok || response.redirected)
+                throw new Error(response.status === 400 ? (await response.text()).slice(0, 300) : 'Não foi possível salvar. Atualize a página e tente novamente.');
+            // Recarrega os cartões, métricas, filtros e dados do modal com a mesma versão.
+            persistBoardViewState();
+            window.location.reload();
+        } catch (error) {
+            input.value = input.dataset.original;
+            message.textContent = error.message || 'Não foi possível salvar.';
+            table.inert = false;
+            busy = false;
+        }
+    });
 }
 
 function formDataWithAntiforgery(form) {
@@ -61,25 +105,20 @@ function selectBoardView(target) {
     }
 }
 
-function persistBoardViewState() {
+function persistBoardViewState({ clearTaskLink = false } = {}) {
     const url = new URL(window.location.href);
     const currentView = [...document.querySelectorAll('[data-view-target]')]
         .find(button => !button.classList.contains('text-slate-600'))?.dataset.viewTarget || 'kanban';
     const month = document.getElementById('filterMonth')?.value || '';
     const user = document.getElementById('filterUser')?.value || '';
-    if (month) url.searchParams.set('filterMonth', month); else url.searchParams.delete('filterMonth');
-    if (user) url.searchParams.set('filterUser', user); else url.searchParams.delete('filterUser');
+    url.searchParams.set('filterMonth', month);
+    url.searchParams.set('filterUser', user);
     if (currentView !== 'kanban') url.searchParams.set('view', currentView); else url.searchParams.delete('view');
+    if (clearTaskLink) {
+        url.searchParams.delete('taskId');
+        url.searchParams.delete('tab');
+    }
     window.history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`);
-}
-
-function restoreBoardFilterState(month, user) {
-    const parameters = new URLSearchParams(window.location.search);
-    const setIfAvailable = (element, value) => {
-        if (value && [...element.options].some(option => option.value === value)) element.value = value;
-    };
-    if (month) setIfAvailable(month, parameters.get('filterMonth'));
-    if (user) setIfAvailable(user, parameters.get('filterUser'));
 }
 
 let ganttAllTasks = [];
@@ -162,17 +201,27 @@ function initDragAndDrop() {
                     card.dataset.status = event.to.dataset.columnId;
                 } catch (error) {
                     event.from.insertBefore(card, event.from.children[event.oldIndex] || null);
-                    alert(error.message || 'Não foi possível mover a tarefa.');
+                    showMoveTaskError(error.message);
                 }
             }
         });
     });
 }
 
+function showMoveTaskError(message) {
+    const dialog = document.getElementById('moveTaskError');
+    const text = document.getElementById('moveTaskErrorMessage');
+    if (!dialog || !text) return;
+    text.textContent = /dependências ainda não concluídas/i.test(message || '')
+        ? 'Esta atividade possui pré-requisitos pendentes. Conclua as atividades das quais ela depende antes de avançar.'
+        : message || 'Tente novamente. Se o problema continuar, fale com o responsável pelo projeto.';
+    if (!dialog.open) dialog.showModal();
+}
+
 function initAjaxForms() {
     [
-        'createTaskForm', 'editTaskForm', 'handoffTaskForm', 'deleteTaskForm',
-        'dependencyForm', 'returnQuestionForm', 'checklistForm', 'commentForm', 'timeLogForm',
+        'createTaskForm', 'editTaskForm', 'handoffTaskForm',
+        'returnQuestionForm', 'checklistForm', 'commentForm', 'timeLogForm',
         'subtaskForm', 'taskFileForm'
     ].forEach(id => {
         const form = document.getElementById(id);
@@ -194,7 +243,13 @@ function initAjaxForms() {
                 if (!response.ok || !result.success) {
                     throw new Error(result.message || 'Operação não concluída.');
                 }
-                rememberTaskDetails(form, result.message);
+                if (form.id === 'editTaskForm') {
+                    sessionStorage.removeItem('boards.reopenTask');
+                    persistBoardViewState({ clearTaskLink: true });
+                    window.closeTaskDetailsModal();
+                } else {
+                    rememberTaskDetails(form, result.message);
+                }
                 window.location.reload();
             } catch (error) {
                 showFormError(form, error.message || 'Erro de comunicação.');
@@ -267,6 +322,10 @@ function validateOperationForm(form) {
             showFormError(form, 'Selecione no máximo 4 imagens.');
             return false;
         }
+        if (images.reduce((total, image) => total + image.size, 0) > 20 * 1024 * 1024) {
+            showFormError(form, 'O conjunto de imagens deve ter no máximo 20 MB.');
+            return false;
+        }
         const oversized = images.find(image => image.size > 8 * 1024 * 1024);
         if (oversized) {
             showFormError(form, `A imagem “${oversized.name}” ultrapassa 8 MB.`);
@@ -314,10 +373,6 @@ function clearFormError(form) {
 function showFormError(form, message) {
     let errorElement = formErrorElement(form);
     if (!errorElement) {
-        if (form.id === 'deleteTaskForm') {
-            alert(message);
-            return;
-        }
         errorElement = document.createElement('div');
         errorElement.dataset.formError = 'true';
         errorElement.setAttribute('role', 'alert');
@@ -369,22 +424,6 @@ function initTaskFormRules() {
     });
 }
 
-function initHandoffValidation() {
-    const requiresAcceptance = document.getElementById('HandoffRequiresAcceptance');
-    requiresAcceptance?.addEventListener('change', syncHandoffValidation);
-    syncHandoffValidation();
-}
-
-function syncHandoffValidation() {
-    const requiresAcceptance = document.getElementById('HandoffRequiresAcceptance');
-    const acceptanceConfig = document.getElementById('HandoffAcceptanceConfig');
-    const acceptanceBy = document.getElementById('HandoffAcceptanceBy');
-    const enabled = requiresAcceptance?.checked === true;
-
-    acceptanceConfig?.classList.toggle('hidden', !enabled);
-    if (acceptanceBy) acceptanceBy.disabled = !enabled;
-}
-
 function initTaskDetailTabs() {
     document.querySelectorAll('[data-task-tab]').forEach(button => {
         button.addEventListener('click', () => selectTaskDetailsTab(button.dataset.taskTab));
@@ -406,13 +445,14 @@ function selectTaskDetailsTab(tabName = 'summary') {
 
 function rememberTaskDetails(form, serverMessage) {
     const activityForms = ['commentForm', 'checklistForm', 'timeLogForm', 'subtaskForm', 'taskFileForm'];
-    const workflowForms = ['dependencyForm', 'returnQuestionForm', 'handoffTaskForm'];
+    const workflowForms = ['returnQuestionForm', 'handoffTaskForm'];
     const taskId = form.elements.namedItem('taskId')?.value || form.elements.namedItem('parentTaskId')?.value;
-    if (!taskId || (!activityForms.includes(form.id) && !workflowForms.includes(form.id) && form.id !== 'editTaskForm')) return;
+    const tab = activityForms.includes(form.id) ? 'activity' : workflowForms.includes(form.id) ? 'workflow' : null;
+    if (!taskId || !tab) return;
     sessionStorage.setItem('boards.reopenTask', JSON.stringify({
         taskId,
-        tab: activityForms.includes(form.id) ? 'activity' : workflowForms.includes(form.id) ? 'workflow' : 'summary',
-        status: serverMessage || (form.id === 'commentForm' ? 'Mensagem enviada e registrada no histórico.' : '')
+        tab,
+        status: serverMessage ?? (form.id === 'commentForm' ? 'Mensagem enviada e registrada no histórico.' : '')
     }));
 }
 
@@ -481,7 +521,6 @@ function renderChatImagePreview(files) {
 function initFilters() {
     const month = document.getElementById('filterMonth');
     const user = document.getElementById('filterUser');
-    restoreBoardFilterState(month, user);
     const matchesFilters = item => {
         const monthOk = !month?.value ||
             (month.value === 'inbox' ? !item.dataset.targetMonth : item.dataset.targetMonth === month.value);
@@ -491,7 +530,7 @@ function initFilters() {
     };
     const apply = () => {
         document.querySelectorAll('.kanban-task, .task-filter-row').forEach(item => {
-            item.classList.toggle('hidden', !matchesFilters(item));
+            item.hidden = !matchesFilters(item);
         });
         const tasks = [...document.querySelectorAll('[data-task-metric]')].filter(matchesFilters);
         const setText = (id, value) => { const element = document.getElementById(id); if (element) element.textContent = value; };
@@ -511,7 +550,6 @@ function initFilters() {
     };
     month?.addEventListener('change', applyAndPersist);
     user?.addEventListener('change', applyAndPersist);
-    apply();
 }
 
 async function postForm(url, values) {
@@ -551,6 +589,9 @@ window.closeCreateTaskModal = () => {
 window.openTaskDetailsModal = element => {
     const get = name => element.dataset[name] || '';
     const taskId = get('taskId');
+    const actionContainer = document.getElementById('taskDetailsActions');
+    const actionTemplate = document.getElementById(`task-action-${taskId}`);
+    if (actionContainer) actionContainer.replaceChildren(...(actionTemplate ? [actionTemplate.content.cloneNode(true)] : []));
     const canEditTask = get('canEdit') === 'true';
     const editForm = document.getElementById('editTaskForm');
     editForm.reset();
@@ -561,9 +602,8 @@ window.openTaskDetailsModal = element => {
     editForm.querySelector('button[type="submit"]')?.classList.toggle('hidden', !canEditTask);
     const handoffForm = document.getElementById('handoffTaskForm');
     handoffForm?.reset();
-    syncHandoffValidation();
     if (handoffForm) clearFormError(handoffForm);
-    ['dependencyForm', 'returnQuestionForm', 'checklistForm', 'timeLogForm', 'subtaskForm', 'taskFileForm']
+    ['returnQuestionForm', 'checklistForm', 'timeLogForm', 'subtaskForm', 'taskFileForm']
         .forEach(formId => {
             const operationForm = document.getElementById(formId);
             operationForm?.reset();
@@ -583,6 +623,17 @@ window.openTaskDetailsModal = element => {
     document.getElementById('EditPriority').value = get('priority') || 'medium';
     document.getElementById('EditAssignedTo').value = get('assignedTo');
     document.getElementById('EditClientId').value = get('clientId');
+    const projectSelect = document.getElementById('EditActivityProject');
+    projectSelect.querySelector('option[data-legacy]')?.remove();
+    const currentProject = get('activityProject');
+    if (currentProject && ![...projectSelect.options].some(option => option.value === currentProject)) {
+        const legacy = new Option(currentProject, currentProject);
+        legacy.dataset.legacy = 'true';
+        projectSelect.add(legacy);
+    }
+    projectSelect.value = currentProject;
+    projectSelect.onchange = () => document.getElementById('taskSlaField')?.classList.toggle(
+        'hidden', projectSelect.value !== 'Suporte' && !get('slaMinutes'));
     document.getElementById('EditStartDate').value = get('startDate');
     document.getElementById('EditDueDate').value = get('dueDate');
     document.getElementById('EditDueDate').min = get('startDate');
@@ -592,6 +643,7 @@ window.openTaskDetailsModal = element => {
     document.getElementById('EditEstimatedMinutes').value = estimated % 60;
     const slaInput = document.getElementById('EditSlaMinutes');
     if (slaInput) slaInput.value = get('slaMinutes');
+    document.getElementById('taskSlaField')?.classList.toggle('hidden', get('activityProject') !== 'Suporte' && !get('slaMinutes'));
     document.getElementById('EditIsBlocked').checked = get('isBlocked') === 'true';
     document.getElementById('EditBlockerReason').value = get('blockerReason');
     document.getElementById('EditBlockerReason').required = get('isBlocked') === 'true';
@@ -599,17 +651,8 @@ window.openTaskDetailsModal = element => {
     document.querySelectorAll('.edit-collaborator').forEach(input =>
         input.checked = collaborators.includes(input.value));
     document.querySelectorAll('.task-id-target').forEach(input => input.value = taskId);
-    document.querySelectorAll('.dependency-task-option').forEach(option => {
-        option.disabled = option.value === taskId;
-        option.hidden = option.value === taskId;
-    });
-    const replyTo = document.getElementById('CommentReplyTo');
-    if (replyTo) replyTo.value = '';
-    document.querySelectorAll('.comment-reply-option').forEach(option => {
-        const visible = option.dataset.taskId === taskId;
-        option.disabled = !visible;
-        option.hidden = !visible;
-    });
+    setCommentReply();
+    document.querySelectorAll('[data-task-disclosure]').forEach(details => details.open = false);
     const mentionableUsers = new Set([
         get('assignedTo'), get('accountableOwnerId'), get('createdBy'), get('boardOwnerId'),
         ...get('collaborators').split(',')
@@ -631,7 +674,12 @@ window.openTaskDetailsModal = element => {
     });
     renderChatImagePreview([]);
     const template = document.getElementById(`task-extra-${taskId}`);
-    document.getElementById('taskExtraContent').innerHTML = template?.innerHTML || '';
+    document.querySelectorAll('[data-task-slot]').forEach(slot => {
+        const content = template?.content.querySelector('[data-task-content="' + slot.dataset.taskSlot + '"]');
+        slot.replaceChildren(...(content ? [content.cloneNode(true)] : []));
+    });
+    clearChecklistError();
+    updateChecklistProgress();
     selectTaskDetailsTab('summary');
     const modal = document.getElementById('taskDetailsModal');
     modal.classList.remove('hidden');
@@ -663,7 +711,7 @@ function confirmTaskDeletion({ title, permanentlyDelete }) {
         : `“${taskTitle}” sairá do fluxo ativo, mas continuará disponível nas tarefas arquivadas.`;
     notice.textContent = permanentlyDelete
         ? 'A tarefa será arquivada primeiro. Se houver horas apontadas, subtarefas ou vínculos que exigem histórico, ela permanecerá arquivada para proteger os dados.'
-        : 'Conversas, horas, arquivos e histórico serão preservados. Um gestor poderá restaurar a tarefa quando necessário.';
+        : 'Conversas, horas, arquivos e histórico serão preservados. A tarefa pode ser restaurada quando necessário.';
     action.textContent = permanentlyDelete ? 'Excluir definitivamente' : 'Arquivar tarefa';
     action.className = permanentlyDelete
         ? 'rounded-lg bg-red-600 px-4 py-2.5 text-sm font-bold text-white shadow-sm hover:bg-red-700 focus:outline-none focus:ring-4 focus:ring-red-100'
@@ -695,33 +743,52 @@ function confirmTaskDeletion({ title, permanentlyDelete }) {
     });
 }
 
-window.confirmDeleteTask = async () => {
-    const title = document.getElementById('EditTitle')?.value?.trim() || 'esta tarefa';
+window.confirmDeleteTask = () => archiveTaskFromDetails(
+    document.getElementById('EditTaskId').value, document.getElementById('EditTitle').value.trim());
+
+function showTaskRemovalError(message, afterClose) {
+    const dialog = document.getElementById('taskRemovalError');
+    document.getElementById('taskRemovalErrorMessage').textContent = message;
+    if (afterClose) dialog.addEventListener('close', afterClose, { once: true });
+    dialog.showModal();
+}
+
+window.archiveTaskFromDetails = async (taskId, title, reopenParent = false) => {
     if (!await confirmTaskDeletion({ title, permanentlyDelete: false })) return;
-    document.getElementById('DeleteTaskId').value = document.getElementById('EditTaskId').value;
-    document.getElementById('deleteTaskForm').requestSubmit();
+    try {
+        const result = await postForm('/Boards/DeleteTask', { taskId });
+        if (!result.success) throw new Error(result.message || 'Não foi possível arquivar a tarefa.');
+        reloadAfterTaskRemoval(reopenParent);
+    } catch (error) {
+        showTaskRemovalError(error.message || 'Não foi possível arquivar a tarefa.');
+    }
 };
 
-window.confirmPermanentlyDeleteCurrentTask = async () => {
-    const taskId = document.getElementById('EditTaskId')?.value;
-    const title = document.getElementById('EditTitle')?.value?.trim() || 'esta tarefa';
+function reloadAfterTaskRemoval(reopenParent) {
+    if (reopenParent) rememberTaskDetails(document.getElementById('commentForm'), '');
+    window.location.reload();
+}
+
+window.confirmPermanentlyDeleteCurrentTask = async (
+    taskId = document.getElementById('EditTaskId')?.value,
+    title = document.getElementById('EditTitle')?.value?.trim(),
+    reopenParent = false) => {
     if (!taskId) return;
     if (!await confirmTaskDeletion({ title, permanentlyDelete: true })) return;
 
     try {
         const result = await postForm('/Boards/ArchiveAndPermanentlyDeleteTask', { taskId });
         if (result.success) {
-            window.location.reload();
+            reloadAfterTaskRemoval(reopenParent);
             return;
         }
         if (result.archived) {
-            alert(`${result.message || 'A exclusão definitiva não foi permitida.'}\n\nA tarefa foi arquivada e pode ser restaurada na seção “Tarefas arquivadas”.`);
-            window.location.reload();
+            showTaskRemovalError(`${result.message || 'A exclusão definitiva não foi permitida.'}\n\nA tarefa foi arquivada e pode ser restaurada na seção “Tarefas arquivadas”.`, () => reloadAfterTaskRemoval(reopenParent));
             return;
         }
         throw new Error(result.message || 'Não foi possível excluir a tarefa.');
     } catch (error) {
-        alert(error.message || 'Não foi possível excluir a tarefa.');
+        showTaskRemovalError(error.message || 'Não foi possível excluir a tarefa.');
     }
 };
 
@@ -740,24 +807,80 @@ window.permanentlyDeleteTask = async (taskId, title) => {
         if (!result.success) throw new Error(result.message || 'Não foi possível excluir a tarefa definitivamente.');
         window.location.reload();
     } catch (error) {
-        alert(error.message || 'Não foi possível excluir a tarefa definitivamente.');
+        showTaskRemovalError(error.message || 'Não foi possível excluir a tarefa definitivamente.');
     }
 };
 
-window.toggleChecklist = async (id, completed) => {
+function initTaskActivity() {
+    document.querySelector('[data-task-slot="conversation"]')?.addEventListener('click', event => {
+        const button = event.target.closest('[data-reply-id]');
+        if (button) setCommentReply(button);
+    });
+    document.getElementById('cancelCommentReply')?.addEventListener('click', () => {
+        setCommentReply();
+        document.querySelector('#commentForm textarea').focus();
+    });
+    document.querySelector('[data-task-slot="checklist"]')?.addEventListener('change', event => {
+        if (event.target.matches('[data-checklist-id]')) toggleChecklist(event.target);
+    });
+}
+
+function setCommentReply(button) {
+    document.getElementById('CommentReplyTo').value = button?.dataset.replyId || '';
+    const context = document.getElementById('commentReplyContext');
+    context.classList.toggle('hidden', !button);
+    context.classList.toggle('flex', !!button);
+    document.getElementById('commentReplyText').textContent = button
+        ? 'Respondendo a ' + button.dataset.replyAuthor + ': ' + button.dataset.replyText
+        : '';
+    if (button) document.querySelector('#commentForm textarea').focus();
+}
+
+function updateChecklistProgress() {
+    const boxes = [...document.querySelectorAll('[data-task-slot="checklist"] [data-checklist-id]')];
+    const total = boxes.length;
+    const done = boxes.filter(box => box.checked).length;
+    document.getElementById('taskChecklistProgress').textContent = total
+        ? done + ' de ' + total + (total === 1 ? ' item concluído' : ' itens concluídos')
+        : 'Nenhum item';
+}
+
+function clearChecklistError() {
+    const error = document.getElementById('taskChecklistError');
+    error.textContent = '';
+    error.classList.add('hidden');
+}
+
+async function toggleChecklist(checkbox) {
+    const completed = checkbox.checked;
+    checkbox.checked = !completed;
+    checkbox.disabled = true;
+    clearChecklistError();
     try {
-        const result = await postForm('/Boards/ToggleChecklistItem', { id, completed });
+        const result = await postForm('/Boards/ToggleChecklistItem', { id: checkbox.dataset.checklistId, completed });
         if (!result.success) throw new Error(result.message || 'Não foi possível atualizar o item.');
+        if (!checkbox.isConnected) return;
+        checkbox.checked = completed;
+        const title = checkbox.parentElement.querySelector('[data-checklist-title]');
+        title.classList.toggle('line-through', completed);
+        title.classList.toggle('text-slate-400', completed);
+        updateChecklistProgress();
     } catch (error) {
-        alert(error.message || 'Não foi possível atualizar o item.');
+        if (!checkbox.isConnected) return;
+        const feedback = document.getElementById('taskChecklistError');
+        feedback.textContent = error.message || 'Não foi possível atualizar o item.';
+        feedback.classList.remove('hidden');
+    } finally {
+        checkbox.disabled = false;
     }
-};
+}
 
 window.deleteChecklist = async id => {
     if (!confirm('Excluir este item?')) return;
     try {
         const result = await postForm('/Boards/DeleteChecklistItem', { id });
         if (!result.success) throw new Error(result.message || 'Não foi possível excluir o item.');
+        rememberTaskDetails(document.getElementById('commentForm'), '');
         window.location.reload();
     } catch (error) {
         alert(error.message || 'Não foi possível excluir o item.');
@@ -770,6 +893,7 @@ window.editComment = async (commentId, currentContent) => {
     try {
         const result = await postForm('/Boards/UpdateComment', { commentId, content });
         if (!result.success) throw new Error(result.message || 'Não foi possível editar o comentário.');
+        rememberTaskDetails(document.getElementById('commentForm'), '');
         window.location.reload();
     } catch (error) {
         alert(error.message || 'Não foi possível editar o comentário.');
@@ -781,6 +905,7 @@ window.deleteComment = async commentId => {
     try {
         const result = await postForm('/Boards/DeleteComment', { commentId });
         if (!result.success) throw new Error(result.message || 'Não foi possível excluir o comentário.');
+        rememberTaskDetails(document.getElementById('commentForm'), '');
         window.location.reload();
     } catch (error) {
         alert(error.message || 'Não foi possível excluir o comentário.');

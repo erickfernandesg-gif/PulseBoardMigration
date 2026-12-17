@@ -1,0 +1,52 @@
+@model ManagementViewModel
+@{
+    ViewData["Title"] = "Ocupação mensal";
+    var report = Model.Monthly!;
+    var month = report.Month.ToString("yyyy-MM");
+    string Hours(decimal minutes) => (minutes / 60).ToString("0.#") + " h";
+    string Link(Guid id, int? week = null) => Url.Action("Index", new { month, Model.TeamId, Model.BoardId, personId = id, week }) + "#relatorio";
+    var names = Model.Boards.ToDictionary(b => b.Id, b => b.Name);
+}
+<header class="mb-5 flex flex-wrap items-center justify-between gap-3">
+<h1 class="text-3xl font-bold">Ocupação mensal</h1>
+<a asp-controller="Schedule" asp-action="Calendar" class="font-semibold text-indigo-700">Calendário de atividades</a>
+<a asp-action="Index" asp-route-period="current" asp-route-boardId="@Model.BoardId" asp-route-teamId="@Model.TeamId" class="font-semibold text-indigo-700">Painel semanal e entregas →</a>
+</header>
+<form method="get" class="mb-4 flex flex-wrap items-end gap-3 rounded-xl border bg-white p-4">
+<label>Mês<input class="field" type="month" name="month" value="@month" required></label>
+@if(Model.IsAdmin){
+<label>Equipe<select name="teamId" class="field"><option value="">Todas</option>@foreach(var t in Model.Teams){<option value="@t.Id" selected="@(Model.TeamId == t.Id)">@t.Name</option>}</select></label>
+}
+<label>Projeto<select name="boardId" class="field"><option value="">Todos</option>@foreach(var b in Model.Boards){<option value="@b.Id" selected="@(Model.BoardId == b.Id)">@b.Name</option>}</select></label>
+<input type="hidden" name="personId" value="@report.SelectedPerson?.Id">
+<button class="rounded bg-indigo-600 px-4 py-2 text-white">Aplicar</button></form>
+<p class="mb-3 text-sm">Ocupação = horas planejadas ÷ capacidade disponível. Selecione uma pessoa ou uma semana para ver as atividades.</p>
+<div class="overflow-auto rounded-xl border bg-white"><table class="w-full text-left text-sm"><thead class="bg-slate-100"><tr><th class="p-3">Pessoa</th><th>Mês</th>
+@foreach(var w in report.Periods){<th class="p-2">@w.Start.ToString("dd")–@w.End.ToString("dd/MM")</th>}</tr></thead><tbody>
+@foreach(var row in report.People){
+<tr class="border-t"><th class="p-3"><a class="text-indigo-700" href="@Link(row.Person.Id)">@(row.Person.FullName ?? row.Person.Email)</a></th>
+<td class="p-2"><strong>@(new OccupationBucket(report.Month,report.Month,row.Planned,row.Capacity).Ratio)</strong><br>@Hours(row.Planned) / @Hours(row.Capacity)</td>
+@for(var i=0;i<row.Weeks.Count;i++){var w=row.Weeks[i];<td class="p-1"><a href="@Link(row.Person.Id,i)" class="block rounded p-2 @(w.Planned>w.Capacity ? "bg-rose-100 text-rose-900" : "bg-slate-50 text-indigo-800")" title="@Hours(w.Planned) planejadas / @Hours(w.Capacity) disponíveis">@w.Ratio</a></td>}</tr>
+}
+</tbody></table>@if(report.People.Count==0){<p class="p-4">Nenhuma pessoa neste filtro.</p>}</div>
+@if(report.SelectedPerson is {} person){
+<section id="relatorio" class="mt-6 rounded-xl border bg-white p-4">
+<div class="flex flex-wrap items-center justify-between gap-3"><div><h2 class="text-xl font-bold">@(person.FullName ?? person.Email)</h2>
+<p>@report.Chart.First().Start.ToString("dd/MM/yyyy") a @report.Chart.Last().End.ToString("dd/MM/yyyy")</p></div>
+<div>@if(report.SelectedWeek.HasValue){<a href="@Link(person.Id)" class="mr-3 text-indigo-700">Ver mês</a>}
+<button id="expand-occupation" aria-expanded="false" class="rounded border px-3 py-2">Expandir relatório</button></div></div>
+<p class="my-2 text-sm">Estimativas atuais das atividades e horas registradas pela pessoa.</p>
+<div id="occupation-chart" style="width:100%;height:320px"></div>
+<table class="w-full text-left text-sm"><thead><tr><th>Período</th><th>Planejado</th><th>Apontado</th><th>Capacidade</th></tr></thead><tbody>
+@for(var i=0;i<report.Chart.Count;i++){var w=report.Chart[i];<tr><th>@if(report.SelectedWeek==null){<a class="text-indigo-700" href="@Link(person.Id,i)">@w.Start.ToString("dd/MM")–@w.End.ToString("dd/MM")</a>}else{@w.Start.ToString("dd/MM")}</th><td>@Hours(w.Planned)</td><td>@Hours(w.Logged)</td><td>@Hours(w.Capacity)</td></tr>}
+</tbody></table>
+<h3 class="mb-2 mt-5 font-bold">Atividades do período</h3>
+<div class="overflow-auto"><table class="w-full text-left text-sm"><thead><tr><th>Atividade</th><th>Projeto</th><th>Planejado</th><th>Apontado</th></tr></thead><tbody>
+@foreach(var a in report.Activities){<tr class="border-t"><td class="py-2">@if(a.Task.ArchivedAt==null){<a class="text-indigo-700" href="/Boards/Details/@a.Task.BoardId?taskId=@a.Task.Id">@a.Task.Title</a>}else{@a.Task.Title}</td><td>@names.GetValueOrDefault(a.Task.BoardId)</td><td>@Hours(a.Planned)</td><td>@Hours(a.Logged)</td></tr>}
+</tbody></table></div>
+@if(report.Activities.Count==0){<p class="mt-2 text-sm">Nenhuma atividade planejada ou apontada neste período.</p>}
+</section>
+<script type="application/json" id="occupation-data">@Json.Serialize(report.Chart.Select((w,i)=>new { label = report.SelectedWeek.HasValue ? w.Start.ToString("dd/MM") : $"{w.Start:dd}–{w.End:dd/MM}", planned = Math.Round(w.Planned/60,2), logged = Math.Round(w.Logged/60m,2), capacity = Math.Round(w.Capacity/60m,2), url = report.SelectedWeek.HasValue ? null : Link(person.Id,i) }))</script>
+<script src="~/lib/echarts/echarts.min.js" asp-append-version="true"></script>
+<script src="~/js/management-occupation.js" asp-append-version="true"></script>
+}

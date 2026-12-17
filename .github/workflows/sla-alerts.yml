@@ -1,0 +1,22 @@
+name: Alertas de SLA
+on:
+  schedule:
+    - cron: '7,22,37,52 * * * *'
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: pulseboard-sla-alerts
+  cancel-in-progress: false
+jobs:
+  alerts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Executar monitoramento
+        env:
+          SLA_JOB_TOKEN: ${{ secrets.SLA_JOB_TOKEN }}
+        run: |
+          test -n "$SLA_JOB_TOKEN"
+          curl --fail --silent --show-error --retry 3 --retry-delay 10 --max-time 180 \
+            --request POST --header "X-Sla-Job-Token: $SLA_JOB_TOKEN" \
+            'https://pulseboard-zo9i.onrender.com/internal/jobs/sla'

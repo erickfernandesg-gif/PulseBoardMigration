@@ -1,5 +1,6 @@
 using PulseBoardMigration.Models;
 using System.Text.Json;
+using PulseBoardMigration.Domain;
 
 #pragma warning disable CS8603 // Postgrest Set<T?> expression trees report nullable false positives.
 namespace PulseBoardMigration.Services;
@@ -17,11 +18,17 @@ public class BoardService
         _logger = logger;
     }
 
-    public async Task<List<Board>> GetBoardsAsync()
+    public async Task<List<BoardListItem>> GetBoardsAsync()
     {
-        var client = await _clientFactory.CreateForCurrentUserAsync();
+        var client = await _clientFactory.CreateForWorkspaceAsync();
         var response = await client.From<Board>().Get();
-        return response.Models.OrderByDescending(b => b.CreatedAt).ToList();
+        var accessibleBoards = response.Models.ToDictionary(board => board.Id);
+        var session = await _clientFactory.CreateForCurrentUserAsync();
+        var summaries = await session.Rpc<List<BoardSummary>>("list_board_summaries", new { })
+            ?? throw new InvalidOperationException("Não foi possível carregar a lista de projetos.");
+
+        return summaries.Select(summary => new BoardListItem(
+            summary, accessibleBoards.GetValueOrDefault(summary.Id))).ToList();
     }
 
     public async Task<Board?> CreateBoardAsync(string name, string? description, Guid ownerId, string? operationProfile = null, DateTime? plannedStart = null, DateTime? plannedEnd = null, decimal? budgetAmount = null)
@@ -65,7 +72,7 @@ public class BoardService
     public async Task<PulseTask?> CreateSubtaskAsync(Guid parentTaskId, Guid creatorId, string title,
         Guid? assignedTo, DateTime? dueDate, int estimatedMinutes)
     {
-        var client = await _clientFactory.CreateForCurrentUserAsync();
+        var client = await _clientFactory.CreateForWorkspaceAsync();
         var parent = await client.From<PulseTask>().Where(x => x.Id == parentTaskId).Single()
             ?? throw new InvalidOperationException("Tarefa principal não encontrada.");
         return await CreateTaskAsync(new PulseTask
@@ -81,13 +88,13 @@ public class BoardService
 
     public async Task<Board?> GetBoardByIdAsync(Guid boardId)
     {
-        var client = await _clientFactory.CreateForCurrentUserAsync();
+        var client = await _clientFactory.CreateForWorkspaceAsync();
         return await client.From<Board>().Where(b => b.Id == boardId).Single();
     }
 
     public async Task<List<PulseTask>> GetTasksByBoardIdAsync(Guid boardId)
     {
-        var client = await _clientFactory.CreateForCurrentUserAsync();
+        var client = await _clientFactory.CreateForWorkspaceAsync();
         var response = await client.From<PulseTask>().Where(t => t.BoardId == boardId).Get();
         return response.Models.Where(t => t.ArchivedAt == null)
             .OrderBy(t => t.PositionIndex)
@@ -104,11 +111,13 @@ public class BoardService
         }
 
         var client = await _clientFactory.CreateForCurrentUserAsync();
-        var tasks = await client.From<PulseTask>().Where(t => t.BoardId == boardId).Get();
+        var workspace = _clientFactory.SharedWorkspaceEnabled ? await _clientFactory.CreateForWorkspaceAsync() : client;
+        var tasks = await workspace.From<PulseTask>().Where(t => t.BoardId == boardId).Get();
         // postgrest-csharp only accepts binary comparisons in expression trees.
         // A bare boolean member (p => p.IsActive) cannot be translated to a REST filter.
         var profiles = await client.From<Profile>().Where(p => p.IsActive == true).Get();
         var clients = await client.From<ClientAccount>().Get();
+        var teams = await client.From<Team>().Get();
         var activeTasks = tasks.Models.Where(t => t.ArchivedAt == null).ToList();
         var taskIds = activeTasks.Select(t => t.Id).ToHashSet();
         // PostgREST exige ao menos um elemento na operação IN; um UUID vazio
@@ -141,9 +150,6 @@ public class BoardService
             .Filter("task_id", Postgrest.Constants.Operator.In, taskIdFilter).Get();
         var files = await client.From<TaskFile>()
             .Filter("task_id", Postgrest.Constants.Operator.In, taskIdFilter).Get();
-        var approvalSteps = await client.From<TaskApprovalStep>()
-            .Filter("task_id", Postgrest.Constants.Operator.In, taskIdFilter).Get();
-        var approvalDelegations = await client.From<ApprovalDelegation>().Get();
         var templates = await client.From<TaskTemplate>().Where(x => x.IsActive == true).Get();
         var ownerTeamId = profiles.Models.FirstOrDefault(x => x.Id == board.OwnerId)?.TeamId;
         var boardDependencies = dependencies.Models.Where(x => taskIds.Contains(x.TaskId)).ToList();
@@ -174,10 +180,12 @@ public class BoardService
         return new BoardDetailsViewModel
         {
             Board = board,
+            SharedWorkspaceEnabled = _clientFactory.SharedWorkspaceEnabled,
             Tasks = activeTasks.OrderBy(t => t.PositionIndex).ThenBy(t => t.CreatedAt).ToList(),
             ArchivedTasks = tasks.Models.Where(t => t.ArchivedAt != null).OrderByDescending(t => t.ArchivedAt).ToList(),
             Columns = settings.Select(s => new Column { Id = s.Id, Title = s.Title }).ToList(),
             Profiles = profiles.Models.OrderBy(p => p.FullName ?? p.Email).ToList(),
+            Teams = teams.Models.OrderBy(t => t.Name).ToList(),
             Clients = clients.Models.OrderBy(c => c.Name).ToList(),
             Collaborators = collaborators.Models.Where(x => taskIds.Contains(x.TaskId)).ToList(),
             Comments = comments.Models.Where(x => taskIds.Contains(x.TaskId)).OrderBy(x => x.CreatedAt).ToList(),
@@ -190,17 +198,11 @@ public class BoardService
             ,ExternalDependencyTasks = externalDependencyTasks
             ,ExternalDependencyBoards = externalDependencyBoards
             ,Files = files.Models.Where(x => taskIds.Contains(x.TaskId)).OrderByDescending(x => x.CreatedAt).ToList()
-            ,ApprovalSteps = approvalSteps.Models.Where(x => taskIds.Contains(x.TaskId)).OrderBy(x => x.Sequence).ToList()
-            ,ApprovalDelegations = approvalDelegations.Models.ToList()
             ,TaskTemplates = templates.Models.Where(x =>
                 (!x.BoardId.HasValue || x.BoardId == boardId) &&
                 (!x.TeamId.HasValue || x.TeamId == ownerTeamId)).OrderBy(x => x.Name).ToList()
         };
     }
-
-    public async Task DecideApprovalAsync(Guid stepId, string decision, string? note) =>
-        await (await _clientFactory.CreateForCurrentUserAsync()).Rpc("decide_task_approval",
-            new { p_step_id = stepId, p_decision = decision, p_note = note });
 
     public async Task<bool> UpdateBoardAsync(
         Guid boardId,
@@ -238,7 +240,7 @@ public class BoardService
 
     public async Task<bool> DeleteBoardAsync(Guid boardId)
     {
-        var client = await _clientFactory.CreateForCurrentUserAsync();
+        var client = await _clientFactory.CreateForWorkspaceAsync();
         var response = await client.From<Board>().Where(b => b.Id == boardId)
             .Set(b => b.Status, "archived").Update();
         return response.Models.Count > 0;
@@ -246,20 +248,20 @@ public class BoardService
 
     public async Task<bool> RestoreBoardAsync(Guid boardId)
     {
-        var client = await _clientFactory.CreateForCurrentUserAsync();
+        var client = await _clientFactory.CreateForWorkspaceAsync();
         var response = await client.From<Board>().Where(b => b.Id == boardId)
             .Set(b => b.Status, "active").Update();
         return response.Models.Count > 0;
     }
 
-    public async Task<bool> PermanentlyDeleteBoardAsync(Guid boardId, string? confirmationName, Guid currentUserId, bool isAdmin)
+    public async Task<bool> PermanentlyDeleteBoardAsync(Guid boardId, string? confirmationName, Guid actor, bool isAdmin)
     {
         if (boardId == Guid.Empty) throw new InvalidOperationException("Projeto inválido.");
 
-        var client = await _clientFactory.CreateForCurrentUserAsync();
+        var client = await _clientFactory.CreateForWorkspaceAsync();
         var board = await client.From<Board>().Where(x => x.Id == boardId).Single();
         if (board == null) return false;
-        if (!isAdmin && board.OwnerId != currentUserId) return false;
+        if (!_clientFactory.SharedWorkspaceEnabled && !isAdmin && board.OwnerId != actor) return false;
         if (!string.Equals(confirmationName?.Trim(), board.Name, StringComparison.Ordinal))
             throw new InvalidOperationException("Digite exatamente o nome do projeto para confirmar a exclusão definitiva.");
 
@@ -285,7 +287,18 @@ public class BoardService
             }
         }
 
-        await client.From<Board>().Where(x => x.Id == boardId).Delete();
+        if (_clientFactory.SharedWorkspaceEnabled)
+        {
+            var deleted = await client.Rpc<bool>("persist_workspace_board_deletion", new
+            {
+                p_actor = _clientFactory.RequireActiveWorkspaceActor(), p_board_id = boardId, p_expected_name = board.Name
+            });
+            if (!deleted) return false;
+        }
+        else
+        {
+            await client.From<Board>().Where(x => x.Id == boardId).Delete();
+        }
         await RemoveStorageObjectsAfterDeletionAsync(storagePaths, "quadro", boardId);
         return true;
     }
@@ -293,10 +306,13 @@ public class BoardService
     public async Task<PulseTask?> CreateTaskAsync(
         PulseTask task,
         IEnumerable<Guid>? collaboratorIds = null,
-        bool anonymous = false)
+        bool anonymous = false, string? activityProject = null, bool projectSupplied = false)
     {
         if (anonymous) throw new InvalidOperationException("O cadastro público de tarefas está desativado por segurança.");
-        var client = await _clientFactory.CreateForCurrentUserAsync();
+        var client = await _clientFactory.CreateForWorkspaceAsync();
+
+        var actor = _clientFactory.RequireActiveWorkspaceActor();
+        if (task.CreatedBy != actor) throw new UnauthorizedAccessException("Criador inválido.");
 
         task.Title = task.Title.Trim();
         task.Description = task.Description?.Trim();
@@ -310,22 +326,49 @@ public class BoardService
 
         await EnsureBoardAndStatusAsync(client, task.BoardId, task.Status);
         task.Id = task.Id == Guid.Empty ? Guid.NewGuid() : task.Id;
-        await client.Rpc("create_task_atomic", new
+        activityProject = projectSupplied && !string.IsNullOrEmpty(activityProject) ? activityProject : null;
+        if (activityProject != null && !ActivityGrid.Projects.Contains(activityProject))
+            throw new InvalidOperationException("Projeto inválido.");
+
+        var parameters = new Dictionary<string, object?>
         {
-            p_task_id = task.Id, p_board_id = task.BoardId, p_title = task.Title,
-            p_description = task.Description, p_status = task.Status, p_priority = task.Priority,
-            p_start_date = task.StartDate, p_due_date = task.DueDate, p_assigned_to = task.AssignedTo,
-            p_accountable_owner_id = task.AccountableOwnerId, p_created_by = task.CreatedBy,
-            p_workflow_state = task.WorkflowState, p_client_id = task.ClientId, p_target_month = task.TargetMonth,
-            p_estimated_minutes = task.EstimatedMinutes, p_parent_task_id = task.ParentTaskId,
-            p_collaborator_ids = (collaboratorIds ?? Array.Empty<Guid>()).Where(id => id != Guid.Empty).Distinct().ToArray()
-        });
+            ["p_task_id"] = task.Id,
+            ["p_board_id"] = task.BoardId,
+            ["p_title"] = task.Title,
+            ["p_description"] = task.Description,
+            ["p_status"] = task.Status,
+            ["p_priority"] = task.Priority,
+            ["p_start_date"] = task.StartDate,
+            ["p_due_date"] = task.DueDate,
+            ["p_assigned_to"] = task.AssignedTo,
+            ["p_accountable_owner_id"] = task.AccountableOwnerId,
+            ["p_created_by"] = task.CreatedBy,
+            ["p_workflow_state"] = task.WorkflowState,
+            ["p_client_id"] = task.ClientId,
+            ["p_target_month"] = task.TargetMonth,
+            ["p_estimated_minutes"] = task.EstimatedMinutes,
+            ["p_parent_task_id"] = task.ParentTaskId,
+            ["p_collaborator_ids"] = (collaboratorIds ?? Array.Empty<Guid>()).Where(id => id != Guid.Empty).Distinct().ToArray()
+        };
+        var rpc = "create_task_atomic";
+        if (_clientFactory.SharedWorkspaceEnabled)
+        {
+            parameters["p_actor"] = actor;
+            parameters["p_activity_project"] = activityProject;
+            rpc = "persist_workspace_task";
+        }
+        else if (activityProject != null)
+        {
+            parameters["p_activity_project"] = activityProject;
+            rpc = "create_task_with_project";
+        }
+        await client.Rpc(rpc, parameters);
         return await client.From<PulseTask>().Where(existing => existing.Id == task.Id).Single();
     }
 
     public async Task<PulseTask?> UpdateTaskAsync(
         PulseTask task,
-        IEnumerable<Guid>? collaboratorIds = null)
+        IEnumerable<Guid>? collaboratorIds = null, string? activityProject = null, bool projectSupplied = false)
     {
         var client = await _clientFactory.CreateForCurrentUserAsync();
         var existingResponse = await client.From<PulseTask>()
@@ -337,15 +380,25 @@ public class BoardService
             throw new InvalidOperationException("Tarefa não encontrada neste quadro.");
         }
 
-        var board = await client.From<Board>().Where(item => item.Id == task.BoardId).Single()
-            ?? throw new InvalidOperationException("Projeto não encontrado ou sem permissão.");
-        if (!string.Equals(board.OperationProfile, "service", StringComparison.OrdinalIgnoreCase))
+        var originalProject = existingTask.CustomFields.GetValueOrDefault("activity_project")?.ToString();
+        if (projectSupplied)
+        {
+            if (!string.IsNullOrEmpty(activityProject) && activityProject != originalProject && !ActivityGrid.Projects.Contains(activityProject))
+                throw new InvalidOperationException("Projeto inválido.");
+            existingTask.CustomFields["activity_project"] = string.IsNullOrEmpty(activityProject) ? null : activityProject;
+        }
+
+        // Conservar SLAs antigos e permitir configuração para atividades de suporte.
+        var isSupport = SlaRules.IsSupport(existingTask.CustomFields.GetValueOrDefault("activity_project")?.ToString());
+        if (!isSupport && existingTask.SlaMinutes == null)
             task.SlaMinutes = null;
+
+        var slaDue = await SlaDeadlineService.CalculateAsync(client, existingTask, task.SlaMinutes);
 
         await EnsureBoardAndStatusAsync(client, task.BoardId, task.Status);
         try
         {
-            await client.Rpc("update_task_atomic", new
+            await _clientFactory.RunTaskMutationAsync(client, "update_task_with_sla_plan", new
             {
                 // The board may have reordered cards after the page was rendered. Use the version
                 // read immediately before the RPC so position-only changes do not block form edits.
@@ -359,7 +412,8 @@ public class BoardService
                 // longer editable because billing is contract/hour based.
                 p_planned_value = existingTask.PlannedValue, p_custom_fields = existingTask.CustomFields,
                 p_is_blocked = task.IsBlocked, p_blocker_reason = task.BlockerReason,
-                p_collaborator_ids = (collaboratorIds ?? Array.Empty<Guid>()).Where(id => id != Guid.Empty).Distinct().ToArray()
+                p_collaborator_ids = (collaboratorIds ?? Array.Empty<Guid>()).Where(id => id != Guid.Empty).Distinct().ToArray(),
+                p_sla_due_at = slaDue
             });
         }
         catch (Postgrest.Exceptions.PostgrestException exception)
@@ -372,12 +426,33 @@ public class BoardService
 
     public async Task<bool> MoveTaskAsync(Guid taskId, string newStatus, int positionIndex)
     {
-        var client = await _clientFactory.CreateForCurrentUserAsync();
-        await client.Rpc("move_task_atomic", new
+        if (_clientFactory.SharedWorkspaceEnabled)
         {
-            p_task_id = taskId, p_new_status = newStatus.Trim(), p_position = Math.Max(0, positionIndex)
-        });
+            await MoveTaskAndReadVersionAsync(taskId, newStatus, positionIndex, null);
+        }
+        else
+        {
+            var client = await _clientFactory.CreateForCurrentUserAsync();
+            await _clientFactory.RunTaskMutationAsync(client, "move_task_atomic", new
+            {
+                p_task_id = taskId, p_new_status = newStatus.Trim(), p_position = Math.Max(0, positionIndex)
+            });
+        }
         return true;
+    }
+
+    public async Task<long> MoveTaskAndReadVersionAsync(Guid taskId, string newStatus, int positionIndex, long? expectedVersion)
+    {
+        var client = await _clientFactory.CreateForWorkspaceAsync();
+        var result = await _clientFactory.RunTaskMutationAsync(client, "move_task_atomic", new
+        {
+            p_actor = _clientFactory.RequireActiveWorkspaceActor(),
+            p_task_id = taskId,
+            p_new_status = newStatus.Trim(),
+            p_position = Math.Max(0, positionIndex),
+            p_expected_version = expectedVersion
+        });
+        return JsonSerializer.Deserialize<long>(result.Content!);
     }
 
     public async Task<bool> UpdateTaskScheduleAsync(Guid taskId, long expectedVersion, DateTime startDate, DateTime dueDate)
@@ -412,7 +487,7 @@ public class BoardService
     {
         if (taskId == Guid.Empty) throw new InvalidOperationException("Tarefa inválida.");
 
-        var client = await _clientFactory.CreateForCurrentUserAsync();
+        var client = await _clientFactory.CreateForWorkspaceAsync();
         var task = await client.From<PulseTask>().Where(x => x.Id == taskId).Single();
         if (task == null) return false;
         if (!task.ArchivedAt.HasValue)
@@ -439,13 +514,13 @@ public class BoardService
 
         try
         {
-            await client.Rpc("permanently_delete_archived_task", new { p_task_id = taskId });
+            await client.Rpc("permanently_delete_archived_task", TaskRemovalParameters(taskId));
             await RemoveStorageObjectsAfterDeletionAsync(storagePaths, "tarefa", taskId);
             return true;
         }
         catch (Postgrest.Exceptions.PostgrestException exception)
         {
-            throw new InvalidOperationException(PostgrestMessage(exception,
+            throw new InvalidOperationException(TaskRemovalMessage(exception,
                 "Não foi possível excluir a tarefa definitivamente."), exception);
         }
     }
@@ -471,17 +546,21 @@ public class BoardService
 
     public async Task<bool> DeleteTaskAsync(Guid taskId)
     {
-        var client = await _clientFactory.CreateForCurrentUserAsync();
-        await client.Rpc("archive_task", new { p_task_id = taskId });
+        var client = await _clientFactory.CreateForWorkspaceAsync();
+        await client.Rpc("archive_task", TaskRemovalParameters(taskId));
         return true;
     }
+
+    private object TaskRemovalParameters(Guid taskId) => _clientFactory.SharedWorkspaceEnabled
+        ? new { p_actor = _clientFactory.RequireActiveWorkspaceActor(), p_task_id = taskId }
+        : new { p_task_id = taskId };
 
     public sealed record TaskDeletionAttemptResult(bool Deleted, bool Archived, string? Message);
 
     public async Task<bool> RestoreTaskAsync(Guid taskId)
     {
-        var client = await _clientFactory.CreateForCurrentUserAsync();
-        await client.Rpc("restore_task", new { p_task_id = taskId });
+        var client = await _clientFactory.CreateForWorkspaceAsync();
+        await client.Rpc("restore_task", TaskRemovalParameters(taskId));
         return true;
     }
 
@@ -732,7 +811,22 @@ public class BoardService
         exception.Content?.Contains("\"code\":\"PGRST205\"", StringComparison.OrdinalIgnoreCase) == true &&
         exception.Content.Contains("task_comment_attachments", StringComparison.OrdinalIgnoreCase);
 
-    private static string PostgrestMessage(Postgrest.Exceptions.PostgrestException exception, string fallback)
+    internal static string TaskRemovalMessage(Postgrest.Exceptions.PostgrestException exception, string fallback)
+    {
+        var reason = PostgrestMessage(exception, string.Empty);
+        return reason switch
+        {
+            _ when reason.Contains("apontamentos de horas", StringComparison.OrdinalIgnoreCase) =>
+                "Não é possível excluir a tarefa porque ela tem apontamentos de horas.",
+            _ when reason.Contains("pré-requisito", StringComparison.OrdinalIgnoreCase) =>
+                "Não é possível remover a tarefa porque outra atividade ativa depende dela.",
+            _ when reason.StartsWith("Exclua ou restaure as subtarefas", StringComparison.Ordinal) => reason,
+            _ when reason.StartsWith("Arquive a tarefa", StringComparison.Ordinal) => reason,
+            _ => fallback
+        };
+    }
+
+    internal static string PostgrestMessage(Postgrest.Exceptions.PostgrestException exception, string fallback)
     {
         if (string.IsNullOrWhiteSpace(exception.Content)) return fallback;
         if (exception.Content.Contains("row-level security", StringComparison.OrdinalIgnoreCase))
@@ -740,8 +834,9 @@ public class BoardService
         try
         {
             using var document = JsonDocument.Parse(exception.Content);
-            return document.RootElement.TryGetProperty("message", out var message) &&
-                   !string.IsNullOrWhiteSpace(message.GetString())
+            return document.RootElement.ValueKind == JsonValueKind.Object &&
+                   document.RootElement.TryGetProperty("message", out var message) &&
+                   message.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(message.GetString())
                 ? message.GetString()!
                 : fallback;
         }

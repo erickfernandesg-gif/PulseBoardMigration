@@ -17,10 +17,10 @@ public class NotificationsController : Controller
     }
 
     [HttpGet]
-    public async Task<IActionResult> List()
+    public async Task<IActionResult> List(CancellationToken cancellationToken)
     {
         if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var userId)) return Unauthorized();
-        var items = await _workService.GetNotificationsAsync(userId);
+        var items = await _workService.GetNotificationsAsync(userId, cancellationToken: cancellationToken);
         return Json(new
         {
             unreadCount = items.Count(item => item.ReadAt == null),
@@ -58,7 +58,7 @@ public class NotificationsController : Controller
         var previousUnread = -1;
         while (!cancellationToken.IsCancellationRequested)
         {
-            var items = await _workService.GetNotificationsAsync(userId, 20);
+            var items = await _workService.GetNotificationsAsync(userId, 20, cancellationToken);
             var unread = items.Count(x => x.ReadAt == null);
             if (unread != previousUnread)
             {

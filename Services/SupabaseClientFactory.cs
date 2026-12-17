@@ -3,6 +3,8 @@ using Microsoft.AspNetCore.Authentication.Cookies;
 using System.Security.Claims;
 using Supabase;
 using PulseBoardMigration.Models;
+using PulseBoardMigration.Domain;
+using Postgrest.Responses;
 
 namespace PulseBoardMigration.Services;
 
@@ -11,6 +13,8 @@ public class SupabaseClientFactory
     private readonly IConfiguration _configuration;
     private readonly IHttpContextAccessor _httpContextAccessor;
     private Task<Client>? _currentClientTask;
+    private Profile? _validatedProfile;
+    private readonly AsyncLocal<Guid?> _taskAutomationToken = new();
 
     public SupabaseClientFactory(
         IConfiguration configuration,
@@ -54,12 +58,46 @@ public class SupabaseClientFactory
         var id = Guid.Parse(principal.FindFirstValue(ClaimTypes.NameIdentifier)!);
         var profile = await client.From<Profile>().Where(item => item.Id == id).Single();
         if (profile is not { IsActive: true }) throw new UnauthorizedAccessException("Usuário desativado.");
+        _validatedProfile = profile;
         return profile;
+    }
+
+    internal Guid RequireActiveWorkspaceActor() =>
+        WorkspaceAccessRules.RequireActor(_httpContextAccessor.HttpContext?.User, _validatedProfile);
+
+    internal bool SharedWorkspaceEnabled => _configuration.GetValue<bool>("WorkspaceOperations:Enabled");
+
+    internal Task<Client> CreateForWorkspaceAsync() => SharedWorkspaceEnabled
+        ? Task.FromResult(CreateWorkspaceClient())
+        : CreateForCurrentUserAsync();
+
+    private Client CreateWorkspaceClient()
+    {
+        RequireActiveWorkspaceActor();
+        var client = CreateServiceClient();
+        var originalHeaders = client.Postgrest.GetHeaders!;
+        client.Postgrest.GetHeaders = () =>
+        {
+            var headers = originalHeaders();
+            if (_taskAutomationToken.Value is Guid token)
+                headers[TaskAutomationRpc.Header] = token.ToString();
+            return headers;
+        };
+        return client;
     }
 
     private async Task<Client> CreateSessionClientAsync(ClaimsPrincipal principal, AuthenticationProperties properties)
     {
         var client = CreateAnonymousClient();
+        var originalHeaders = client.Postgrest.GetHeaders!;
+        client.Postgrest.GetHeaders = () =>
+        {
+            var headers = originalHeaders();
+            if (_taskAutomationToken.Value is Guid token)
+                headers[TaskAutomationRpc.Header] = token.ToString();
+            return headers;
+        };
+
         var currentUserId = principal.FindFirstValue(ClaimTypes.NameIdentifier);
         var accessToken = properties.GetTokenValue("access_token");
         var refreshToken = properties.GetTokenValue("refresh_token");
@@ -89,6 +127,25 @@ public class SupabaseClientFactory
         properties.UpdateTokenValue("refresh_token", session.RefreshToken ?? refreshToken);
 
         return client;
+    }
+
+    public async Task<BaseResponse> RunTaskMutationAsync(Client client, string rpc, object parameters)
+    {
+        if (!_configuration.GetValue<bool>("TaskAutomations:UseCSharp"))
+            return await client.Rpc(rpc, parameters);
+
+        var user = _httpContextAccessor.HttpContext?.User;
+        if (user?.Identity?.IsAuthenticated != true
+            || !Guid.TryParse(user.FindFirstValue(ClaimTypes.NameIdentifier), out var actor))
+            throw new UnauthorizedAccessException("Sessão inválida para executar as automações.");
+
+        return await TaskAutomationRpc.ExecuteAsync(CreateServiceClient(), actor, rpc, async token =>
+        {
+            var previous = _taskAutomationToken.Value;
+            _taskAutomationToken.Value = token;
+            try { return await client.Rpc(rpc, parameters); }
+            finally { _taskAutomationToken.Value = previous; }
+        });
     }
 
     public Client CreateServiceClient()

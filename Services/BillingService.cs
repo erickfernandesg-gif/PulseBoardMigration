@@ -1,5 +1,6 @@
 using PulseBoardMigration.Models;
 using PulseBoardMigration.Domain;
+using System.Globalization;
 
 #pragma warning disable CS8603
 namespace PulseBoardMigration.Services;
@@ -120,6 +121,10 @@ public class BillingService
     public async Task ReviewTimeLogAsync(Guid logId, Guid reviewerId, bool approve)
     {
         var client = await _clientFactory.CreateForCurrentUserAsync();
+        var log = await client.From<TimeLog>().Where(x => x.Id == logId).Single()
+            ?? throw new InvalidOperationException("Apontamento não encontrado ou sem acesso.");
+        if (!BillingRules.CanReviewTimeLog(log))
+            throw new InvalidOperationException("Somente apontamentos pendentes e não faturados podem ser revisados.");
         await client.Rpc("review_billing_time_log", new
         {
             p_log_id = logId,
@@ -186,14 +191,20 @@ public class BillingService
         var client = await _clientFactory.CreateForCurrentUserAsync();
         try
         {
-            var invoiceId = await client.Rpc<Guid>("generate_billing_invoice", new
+            var start = periodStart.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+            var end = periodEnd.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+            var logs = await client.Rpc<InvoiceDraftLog[]>("read_invoice_draft_logs", new
             {
-                p_client_id = clientId,
-                p_board_id = boardId,
-                p_creator_id = creatorId,
-                p_period_start = periodStart.Date,
-                p_period_end = periodEnd.Date,
-                p_due_date = dueDate?.Date
+                p_client_id = clientId, p_board_id = boardId, p_period_start = start, p_period_end = end
+            });
+            var draft = InvoiceDraftRules.Calculate(logs ?? Array.Empty<InvoiceDraftLog>());
+            var invoiceId = await client.Rpc<Guid>("apply_invoice_draft_plan", new
+            {
+                p_client_id = clientId, p_board_id = boardId, p_creator_id = creatorId,
+                p_period_start = start, p_period_end = end,
+                p_due_date = dueDate?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+                p_total = draft.Total,
+                p_items = draft.Items.Select(item => new { id = item.Id, amount = item.Amount }).ToArray()
             });
             return await client.From<BillingInvoice>().Where(x => x.Id == invoiceId).Single()
                 ?? throw new InvalidOperationException("Não foi possível recuperar a fatura criada.");
@@ -211,10 +222,13 @@ public class BillingService
         if (status is not ("issued" or "paid" or "cancelled"))
             throw new InvalidOperationException("Situação de fatura inválida.");
         var client = await _clientFactory.CreateForCurrentUserAsync();
-        await client.Rpc("update_billing_invoice_status", new
+        var invoice = await client.From<BillingInvoice>().Where(x => x.Id == invoiceId).Single()
+            ?? throw new InvalidOperationException("Fatura não encontrada ou sem permissão.");
+        if (!BillingRules.CanTransitionInvoice(invoice.Status, status))
+            throw new InvalidOperationException("Transição de situação inválida. Rascunho pode ser emitido ou cancelado; fatura emitida pode ser marcada como paga.");
+        await client.Rpc("apply_invoice_status_plan", new
         {
-            p_invoice_id = invoiceId,
-            p_status = status
+            p_invoice_id = invoiceId, p_expected_status = invoice.Status, p_status = status
         });
     }
 }

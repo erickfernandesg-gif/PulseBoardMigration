@@ -166,3 +166,6 @@ body {
   font-size: 10px;
   font-weight: 600;
 }
+
+#relatorio.occupation-expanded { position: fixed; inset: 0; z-index: 100; margin: 0; border-radius: 0; overflow: auto; }
+.occupation-expanded #occupation-chart { height: 60vh !important; }

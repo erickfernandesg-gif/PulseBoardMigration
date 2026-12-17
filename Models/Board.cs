@@ -5,6 +5,11 @@ using System.ComponentModel.DataAnnotations;
 
 namespace PulseBoardMigration.Models;
 
+public sealed record BoardSummary(Guid Id, string Name, string? Description, string Status,
+    string Health, string OperationProfile);
+
+public sealed record BoardListItem(BoardSummary Summary, Board? AccessibleBoard);
+
 public class BoardColumnSetting
 {
     [JsonProperty("id")]

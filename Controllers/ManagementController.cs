@@ -15,11 +15,22 @@ public class ManagementController : Controller
     public ManagementController(WorkManagementService service) => _service = service;
 
     [HttpGet]
-    public async Task<IActionResult> Index(string? period, Guid? teamId, Guid? boardId, string? focus)
+    public async Task<IActionResult> Index(string? period, Guid? teamId, Guid? boardId, string? focus,
+        string? month, Guid? personId, int? week)
     {
         if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var userId)) return Unauthorized();
-        var model = await _service.GetManagementAsync(userId, period, teamId, boardId, focus);
-        return model == null ? Forbid() : View(model);
+        DateTime? reportMonth = null;
+        if (period == null && focus == null)
+        {
+            var today = TimeZoneInfo.ConvertTimeBySystemTimeZoneId(DateTimeOffset.UtcNow, "America/Sao_Paulo");
+            if (!DateTime.TryParseExact(month ?? today.ToString("yyyy-MM"), "yyyy-MM", CultureInfo.InvariantCulture,
+                DateTimeStyles.None, out var parsed) || parsed.Year is < 1900 or > 9998)
+                return BadRequest("Mês inválido.");
+            reportMonth = parsed;
+        }
+        var model = await _service.GetManagementAsync(userId, period, teamId, boardId, focus, reportMonth, personId, week);
+        if (model == null) return Forbid();
+        return reportMonth.HasValue ? View("Monthly", model) : View(model);
     }
 
     [HttpGet]

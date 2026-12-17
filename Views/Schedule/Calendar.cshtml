@@ -1,0 +1,54 @@
+@model CalendarViewModel
+@{
+    ViewData["Title"] = "Calendário de atividades";
+    var visibleBoards = Model.Boards.Select(b => b.Id).ToHashSet();
+    var tasks = Model.Tasks.Where(t => visibleBoards.Contains(t.BoardId) && Model.Matches(t)).ToList();
+    var dated = tasks.Where(t => t.StartDate.HasValue || t.DueDate.HasValue).Select(t => {
+        var start = (t.StartDate ?? t.DueDate)!.Value.Date;
+        var end = (t.DueDate ?? t.StartDate)!.Value.Date;
+        if (end < start) end = start;
+        return new { title = t.Title, start = start.ToString("yyyy-MM-dd"),
+            end = end.AddDays(1).ToString("yyyy-MM-dd"), allDay = true,
+            url = Url.Action("Details", "Boards", new { id = t.BoardId, taskId = t.Id, tab = "summary" }) };
+    });
+}
+<header class="mb-5 flex flex-wrap items-center justify-between gap-3">
+    <h1 class="text-3xl font-bold">Cronograma</h1>
+    <a asp-controller="Management" asp-action="Index" class="font-semibold text-indigo-700">Painel de gestão</a>
+</header>
+@await Html.PartialAsync("_ScheduleTabs")
+<form method="get" class="mb-4 flex flex-wrap items-end gap-3 rounded-xl border bg-white p-4">
+    <label>Equipe<select class="field" name="team"><option value="">Todas</option>
+        @foreach (var team in Model.Teams.OrderBy(t => t.Name)) { <option value="@team.Id" selected="@(team.Id == Model.TeamId)">@team.Name</option> }
+    </select></label>
+    <label>Pessoa<select class="field" name="person"><option value="">Todas</option>
+        @foreach (var person in Model.People.OrderBy(p => p.FullName)) { <option value="@person.Id" selected="@(person.Id == Model.PersonId)">@(person.FullName ?? person.Email)</option> }
+    </select></label>
+    <input type="hidden" name="month" value="@Model.Month.ToString("yyyy-MM")">
+    <button class="rounded bg-indigo-600 px-4 py-2 text-white">Aplicar filtros</button>
+</form>
+<div class="overflow-x-auto rounded-xl border bg-white p-3"><div id="calendar" style="min-width:650px"></div></div>
+<details class="mt-4 rounded-xl border bg-white p-4"><summary>Sem data (@tasks.Count(t => !t.StartDate.HasValue && !t.DueDate.HasValue))</summary>
+    <ul class="mt-2 space-y-1">@foreach (var task in tasks.Where(t => !t.StartDate.HasValue && !t.DueDate.HasValue)) {
+        <li><a class="text-indigo-700" asp-controller="Boards" asp-action="Details" asp-route-id="@task.BoardId" asp-route-taskId="@task.Id">@task.Title</a></li>
+    }</ul>
+</details>
+<script id="calendar-data" type="application/json">@Json.Serialize(dated)</script>
+<script src="~/lib/fullcalendar/index.global.min.js" asp-append-version="true"></script>
+<script src="~/lib/fullcalendar/pt-br.global.min.js" asp-append-version="true"></script>
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+    const calendar = new FullCalendar.Calendar(document.getElementById('calendar'), {
+        initialView: 'dayGridMonth', initialDate: '@Model.Month.ToString("yyyy-MM-dd")', firstDay: 1,
+        locale: 'pt-br', buttonText: { today: 'Hoje', month: 'Mês' },
+        headerToolbar: { left: 'title', right: 'today prev,next' },
+        dayMaxEvents: 3, moreLinkContent: args => '+' + args.num + ' atividades',
+        events: JSON.parse(document.getElementById('calendar-data').textContent),
+        datesSet: info => {
+            const date = info.view.currentStart;
+            document.querySelector('input[name="month"]').value = date.getFullYear() + '-' + String(date.getMonth() + 1).padStart(2, '0');
+        }
+    });
+    calendar.render();
+});
+</script>

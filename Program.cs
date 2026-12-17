@@ -33,6 +33,24 @@ builder.Services.AddScoped<WorkManagementService>();
 builder.Services.AddScoped<BillingService>();
 builder.Services.AddScoped<EnterpriseService>();
 builder.Services.AddScoped<BoardOperationsService>();
+builder.Services.AddScoped<ISlaAlertStore, SupabaseSlaAlertStore>();
+builder.Services.AddScoped<RecurringTaskJob>();
+builder.Services.AddScoped<BudgetAlertJob>();
+if (builder.Configuration.GetValue<bool>("RecurringTasks:RunInProcess"))
+    builder.Services.AddHostedService<ScheduledOperationService<RecurringTaskJob>>();
+if (builder.Configuration.GetValue<bool>("BudgetAlerts:RunInProcess"))
+    builder.Services.AddHostedService<ScheduledOperationService<BudgetAlertJob>>();
+
+builder.Services.AddScoped<SlaAlertRunner>();
+builder.Services.AddScoped<DueReminderService>();
+if (builder.Configuration.GetValue<bool>("DueReminders:RunInProcess"))
+{
+    builder.Services.AddHostedService<DueReminderBackgroundService>();
+}
+if (builder.Configuration.GetValue<bool>("SlaJob:RunInProcess"))
+{
+    builder.Services.AddHostedService<SlaAlertBackgroundService>();
+}
 
 builder.Services.AddControllersWithViews(options =>
 {

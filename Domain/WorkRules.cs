@@ -48,6 +48,9 @@ public static class BillingRules
             _ => false
         };
 
+    public static bool CanReviewTimeLog(TimeLog log) =>
+        log is { ApprovalStatus: "pending", BillingStatus: "unbilled" };
+
     public static bool IsBillableAndRated(TimeLog? log) =>
         log is { IsBillable: true, BillingStatus: "unbilled", BillingRateSnapshot: > 0 };
 }

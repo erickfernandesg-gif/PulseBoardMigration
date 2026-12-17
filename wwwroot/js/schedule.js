@@ -82,33 +82,38 @@ document.addEventListener('DOMContentLoaded', () => {
             tree: true,
             width: '*',
             template: task => {
-                if (!task.url) return '<strong class="schedule-project-title">' + safeText(task.title) + '</strong>';
+                if (!task.url) return '<strong class="schedule-project-title">' + safeText(task.title) + ' (' + tasks.filter(item => item.parent === task.id && visible.has(item.id)).length + ')</strong>';
                 const link = document.createElement('a');
                 link.className = 'schedule-task-link';
                 link.href = task.url;
                 link.title = taskDetails(task);
                 link.textContent = task.title;
-                return link.outerHTML + '<span class="schedule-assignee">' + safeText(task.assignee || 'Sem responsável') + '</span>';
+                return link.outerHTML + '<span class="schedule-assignee">' + safeText(task.assignee || 'Sem responsável') + ' · ' + safeText(formatDay(parseDay(task.start)) + '–' + formatDay(parseDay(task.end))) + '</span>';
             }
         }]
     });
-    gantt.config.grid_width = window.matchMedia('(max-width: 640px)').matches ? 182 : 328;
+    gantt.config.grid_width = window.matchMedia('(max-width: 640px)').matches ? 210 : 420;
 
     const scales = {
         week: [
-            { unit: 'month', step: 1, format: formatMonthYear },
-            { unit: 'week', step: 1, format: formatDay }
+            { unit: 'week', step: 1, format: formatDay },
+            { unit: 'day', step: 1, format: formatDay }
         ],
         month: [
-            { unit: 'year', step: 1, format: '%Y' },
-            { unit: 'month', step: 1, format: formatMonth }
+            { unit: 'month', step: 1, format: formatMonthYear },
+            { unit: 'day', step: 1, format: date => String(date.getDate()).padStart(2, '0') }
+        ],
+        quarter: [
+            { unit: 'month', step: 1, format: formatMonthYear },
+            { unit: 'week', step: 1, format: formatDay }
         ]
     };
     const setScale = mode => {
         gantt.config.scales = scales[mode];
+        gantt.config.min_column_width = mode === 'week' ? 100 : mode === 'month' ? 36 : 85;
         scaleButtons.forEach(button => button.setAttribute('aria-pressed', String(button.dataset.scheduleScale === mode)));
     };
-    setScale('week');
+    setScale('month');
 
     gantt.templates.task_class = (_start, _end, task) => task.url ? 'schedule-bar-' + status(task)[0] : 'schedule-bar-project';
     gantt.templates.grid_row_class = (_start, _end, task) => task.url ? '' : 'schedule-project-row';
@@ -185,7 +190,7 @@ document.addEventListener('DOMContentLoaded', () => {
         title: project.name,
         text: safeText(project.name),
         type: gantt.config.types.project,
-        open: true
+        open: false
     })).concat(tasks.map(task => ({
         ...task,
         text: safeText(task.title),
@@ -193,6 +198,17 @@ document.addEventListener('DOMContentLoaded', () => {
         end_date: endOfDay(parseDay(task.end))
     })));
     gantt.parse({ data: chartRows });
+
+    document.getElementById('scheduleFit').addEventListener('click', () => {
+        const filtered = tasks.filter(matches);
+        if (!filtered.length) return;
+        const start = new Date(Math.min(...filtered.map(task => parseDay(task.start))));
+        const end = new Date(Math.max(...filtered.map(task => parseDay(task.end))));
+        const days = Math.round((end - start) / 86400000) + 1;
+        setScale(days <= 14 ? 'week' : days <= 45 ? 'month' : 'quarter');
+        gantt.render();
+        gantt.showDate(start);
+    });
 
     filters.forEach(filter => filter.addEventListener('change', refresh));
     advanced.addEventListener('toggle', () => {

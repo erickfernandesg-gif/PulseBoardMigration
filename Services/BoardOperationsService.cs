@@ -40,8 +40,6 @@ public class BoardOperationsService
         var tasks = await client.From<PulseTask>().Get();
         var profiles = await client.From<Profile>().Where(x => x.IsActive == true).Get();
         var automations = await client.From<AutomationRule>().Where(x => x.BoardId == boardId).Get();
-        var approvals = await client.From<TaskApprovalStep>().Get();
-        var delegations = await client.From<ApprovalDelegation>().Get();
         var mirrors = await client.From<TaskFieldMirror>().Get();
         var dependencies = await client.From<TaskDependency>().Get();
         var history = await client.From<TaskFieldHistory>().Where(x => x.BoardId == boardId).Get();
@@ -54,8 +52,6 @@ public class BoardOperationsService
             Tasks = tasks.Models.Where(x => x.ArchivedAt == null).OrderBy(x => x.Title).ToList(),
             Profiles = profiles.Models.OrderBy(x => x.FullName ?? x.Email).ToList(),
             Automations = automations.Models.OrderByDescending(x => x.CreatedAt).ToList(),
-            ApprovalSteps = approvals.Models.Where(x => boardTaskIds.Contains(x.TaskId)).OrderBy(x => x.Sequence).ToList(),
-            Delegations = delegations.Models.OrderByDescending(x => x.StartsOn).ToList(),
             Mirrors = mirrors.Models.Where(x => boardTaskIds.Contains(x.SourceTaskId) || boardTaskIds.Contains(x.TargetTaskId)).ToList(),
             CrossDependencies = dependencies.Models.Where(x => boardTaskIds.Contains(x.TaskId) &&
                 tasks.Models.Any(task => task.Id == x.DependsOnTaskId && task.BoardId != boardId)).ToList(),
@@ -118,54 +114,16 @@ public class BoardOperationsService
             var person = await client.From<Profile>().Where(x => x.Id == assignedTo.Value).Single();
             if (person is not { IsActive: true }) throw new InvalidOperationException("O responsável selecionado não está ativo.");
         }
-        await client.Rpc("bulk_manage_tasks", new
+        var parameters = new
         {
             p_board_id = boardId, p_task_ids = ids, p_action = action,
             p_assigned_to = assignedTo, p_status = status, p_due_date = dueDate?.Date, p_priority = priority
-        });
+        };
+        if (action is "assign" or "move" or "priority")
+            await _clientFactory.RunTaskMutationAsync(client, "bulk_manage_tasks", parameters);
+        else
+            await client.Rpc("bulk_manage_tasks", parameters);
     }
-
-    public async Task AddApprovalStepAsync(Guid boardId, Guid taskId, int sequence, Guid approverId)
-    {
-        if (taskId == Guid.Empty || approverId == Guid.Empty || sequence < 1) throw new InvalidOperationException("Etapa de aprovação inválida.");
-        var client = await _clientFactory.CreateForCurrentUserAsync();
-        var task = await client.From<PulseTask>().Where(x => x.Id == taskId).Single()
-            ?? throw new InvalidOperationException("Tarefa não encontrada ou sem permissão.");
-        EnsureTaskBelongsToBoard(task, boardId);
-        var approver = await client.From<Profile>().Where(x => x.Id == approverId).Single();
-        if (approver is not { IsActive: true }) throw new InvalidOperationException("O aprovador selecionado não está ativo.");
-        await client.Rpc("add_task_approval_step", new
-        { p_task_id = task.Id, p_sequence = sequence, p_approver_id = approverId });
-    }
-
-    public async Task DecideApprovalAsync(Guid boardId, Guid stepId, string decision, string? note)
-    {
-        var client = await _clientFactory.CreateForCurrentUserAsync();
-        var step = await client.From<TaskApprovalStep>().Where(x => x.Id == stepId).Single()
-            ?? throw new InvalidOperationException("Etapa de aprovação não encontrada.");
-        await EnsureTaskBelongsToBoardAsync(client, step.TaskId, boardId);
-        await client.Rpc("decide_task_approval", new { p_step_id = stepId, p_decision = decision, p_note = note });
-    }
-
-    public async Task DeleteApprovalStepAsync(Guid boardId, Guid id)
-    {
-        var client = await _clientFactory.CreateForCurrentUserAsync();
-        var step = await client.From<TaskApprovalStep>().Where(x => x.Id == id).Single()
-            ?? throw new InvalidOperationException("Etapa de aprovação não encontrada.");
-        await EnsureTaskBelongsToBoardAsync(client, step.TaskId, boardId);
-        await client.Rpc("delete_task_approval_step", new { p_step_id = id });
-    }
-
-    public async Task AddDelegationAsync(Guid delegatorId, Guid substituteId, DateTime startsOn, DateTime endsOn, Guid userId)
-    {
-        if (delegatorId == substituteId || endsOn.Date < startsOn.Date) throw new InvalidOperationException("Período ou substituto inválido.");
-        var client = await _clientFactory.CreateForCurrentUserAsync();
-        await client.From<ApprovalDelegation>().Insert(new ApprovalDelegation
-        { DelegatorId = delegatorId, SubstituteId = substituteId, StartsOn = startsOn.Date, EndsOn = endsOn.Date, CreatedBy = userId, CreatedAt = DateTime.UtcNow });
-    }
-
-    public async Task DeleteDelegationAsync(Guid id) =>
-        await (await _clientFactory.CreateForCurrentUserAsync()).From<ApprovalDelegation>().Where(x => x.Id == id).Delete();
 
     public async Task AddMirrorAsync(Guid boardId, Guid sourceTaskId, Guid targetTaskId, string fieldName, Guid userId)
     {
