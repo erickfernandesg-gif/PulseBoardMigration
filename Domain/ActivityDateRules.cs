@@ -2,6 +2,12 @@ using System.Globalization;
 
 namespace PulseBoardMigration.Domain;
 
+public enum ActivityDateField
+{
+    Start,
+    End
+}
+
 public static class ActivityDateRules
 {
     private static readonly TimeZoneInfo Zone = TimeZoneInfo.FindSystemTimeZoneById("America/Sao_Paulo");

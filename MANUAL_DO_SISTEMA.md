@@ -339,6 +339,8 @@ Na aba **Tabela** de um quadro, edite diretamente atividade, responsável, equip
 
 Ao abrir o quadro, o ciclo atual e seu nome já vêm selecionados. O filtro de pessoa inclui as atividades atribuídas a você e aquelas em que você colabora. Você pode trocar a pessoa, escolher **Toda a equipe** ou mudar o ciclo. Ao recarregar a página, os filtros escolhidos são mantidos.
 
+Na grade geral e na Tabela do quadro, **Início** e **Fim** são datas no fuso de Brasília. Para remover uma data, limpe o campo e saia da célula. Se o fim for anterior ao início ou se outra pessoa já tiver alterado a atividade, a tela exibe a mensagem e restaura o valor anterior da célula.
+
 Na versão local, ao classificar uma atividade como **Suporte**, a grade mostra o campo **SLA (min)** para definir o tempo de atendimento em minutos úteis. A mesma opção está em **Detalhes → Resumo e planejamento → Atendimento e exceções**. O prazo conta das 9h às 18h, em Brasília, excluindo fins de semana e feriados aplicáveis. Avisos são verificados a cada 15 minutos e usam os 60 minutos úteis antes e depois do vencimento; alterar o SLA inicia uma nova rodada de alertas. Prazos anteriores são preservados mesmo que a classificação seja alterada. A disponibilidade depende da instalação da migração e da publicação desta versão.
 
 No cadastro e na edição de uma demanda, use o campo Projeto para selecionar a classificação apresentada nas grades. A opção em branco deixa a demanda sem classificação. Ao escolher Suporte, o campo de SLA em minutos úteis fica disponível na edição.

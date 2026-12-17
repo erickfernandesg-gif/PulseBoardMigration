@@ -46,7 +46,7 @@ async function readRequest(request) {
 
 function createGateway(db, trace, control) {
     return http.createServer(async (request, response) => {
-        const path = new URL(request.url, 'http://127.0.0.1').pathname;
+        const { pathname: path, searchParams } = new URL(request.url, 'http://127.0.0.1');
         const reply = (status, payload) =>
             response.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(payload));
         try {
@@ -60,7 +60,33 @@ function createGateway(db, trace, control) {
             }
             if (path === '/rest/v1/notification_preferences') return reply(200, []);
             if (path === '/rest/v1/tasks') {
-                const taskId = new URL(request.url,'http://127.0.0.1').searchParams.get('id')?.slice(3);
+                const taskId = searchParams.get('id')?.slice(3);
+                if (request.method === 'PATCH') {
+                    assert.equal(request.headers.authorization, 'Bearer ' + accessToken);
+                    assert.equal(request.headers.apikey, 'sb_publishable_fixture');
+                    assert.match(request.headers.prefer, /return=representation/);
+                    assert.equal(token, undefined);
+                    assert.match(searchParams.get('id'), /^eq\.[0-9a-f-]+$/);
+                    assert.match(searchParams.get('row_version'), /^eq\.\d+$/);
+                    assert.equal(searchParams.get('archived_at'), 'is.null');
+                    assert.equal(searchParams.get('select'), 'row_version');
+
+                    const body = await readRequest(request);
+                    const keys = Object.keys(body);
+                    assert.equal(keys.length, 1);
+                    const field = keys[0];
+                    assert.ok(['start_date', 'due_date'].includes(field));
+                    trace.push({ name: 'patch_task_date' });
+                    try {
+                        const rows = await fixture.rpc(db, 'authenticated', owner, 'tasks',
+                            `update public.tasks set ${field}=$3
+                             where id=$1 and row_version=$2 and archived_at is null returning row_version`,
+                            [taskId, searchParams.get('row_version').slice(3), body[field]]);
+                        return reply(200, rows);
+                    } catch (error) {
+                        return reply(400, { code: error.code, message: error.message });
+                    }
+                }
                 const rows = (await db.query('select * from public.tasks where id=$1',[taskId])).rows;
                 return reply(200, request.headers.accept?.includes('vnd.pgrst.object') ? rows[0] : rows);
             }
@@ -155,6 +181,53 @@ function browser(origin) {
     };
 }
 
+async function verifyGridDateEdits(web, token, db, trace) {
+    const task = randomUUID();
+    const archivedTask = randomUUID();
+    await db.query(`insert into public.tasks(id,board_id,title,status,priority,archived_at)
+        values ($1,$3,'Datas','todo','low',null),($2,$3,'Arquivada','todo','low',now())`, [task, archivedTask, board]);
+    const save = (id, version, field, value, antiforgery = token) =>
+        web.post('/Activities/Save', { id, version, field, value }, antiforgery);
+    const read = async id => (await db.query(
+        'select start_date,due_date,row_version from public.tasks where id=$1', [id])).rows[0];
+    const traceStart = trace.length;
+    assert.equal((await save(task, 1, 'start', '2026-12-15', '')).status, 400);
+    assert.equal((await save(task, 0, 'start', '2026-12-15')).status, 400);
+    assert.equal((await save(task, 1, 'start', '2026-02-30')).status, 400);
+    assert.equal(trace.length, traceStart);
+
+    const start = await save(task, 1, 'start', '2026-12-15');
+    assert.equal(start.status, 200, start.ok ? '' : await start.text());
+    assert.deepEqual(await start.json(), { version:'2' });
+    assert.equal(new Date((await read(task)).start_date).toISOString(), '2026-12-15T03:00:00.000Z');
+
+    const stale = await save(task, 1, 'start', '2026-12-16');
+    assert.equal(stale.status, 400);
+    assert.match(await stale.text(), /Atualize a página/);
+    const invalidEnd = await save(task, 2, 'end', '2026-12-14');
+    assert.equal(invalidEnd.status, 400);
+    assert.match(await invalidEnd.text(), /prazo não pode ser anterior/);
+    assert.equal(Number((await read(task)).row_version), 2);
+    assert.equal((await read(task)).due_date, null);
+
+    const end = await save(task, 2, 'end', '2026-12-17');
+    assert.equal(end.status, 200, end.ok ? '' : await end.text());
+    assert.deepEqual(await end.json(), { version:'3' });
+    assert.equal(new Date((await read(task)).due_date).toISOString(), '2026-12-17T03:00:00.000Z');
+    const clear = await save(task, 3, 'end', '');
+    assert.equal(clear.status, 200, clear.ok ? '' : await clear.text());
+    assert.deepEqual(await clear.json(), { version:'4' });
+    assert.equal((await read(task)).due_date, null);
+
+    const other = await read(mirrored);
+    const forbidden = await save(mirrored, other.row_version, 'start', '2026-12-15');
+    assert.equal(forbidden.status, 400);
+    assert.deepEqual(await read(mirrored), other);
+    assert.equal((await save(archivedTask, 1, 'start', '2026-12-15')).status, 400);
+    assert.equal((await read(archivedTask)).start_date, null);
+    assert.ok(trace.slice(traceStart).every(entry => entry.name === 'patch_task_date'));
+}
+
 async function main() {
     const db = await fixture.createFixture();
     const trace = [];
@@ -213,8 +286,10 @@ async function main() {
         assert.equal((await fixture.state(db,second)).priority,'medium');
         assert.deepEqual(trace.slice(traceStart).filter(entry => entry.name === 'move_task_atomic')
             .map(entry => entry.code ?? null), ['PBA01','PBA02','PBA01',null]);
+        await verifyGridDateEdits(web, token, db, trace);
         console.log('PASS nova avaliação após conflito de regra, com um único resultado gravado');
         console.log('PASS Kanban, ação em massa, edição da tarefa e grade com login, antiforgery, plano em C# e gravação transacional');
+        console.log('PASS edição de datas sem nova RPC, com sessão, RLS, antiforgery, versão, fuso e validação do intervalo');
     } catch (error) {
         console.error(state?.logs());
         throw error;

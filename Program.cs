@@ -27,6 +27,7 @@ builder.Services.AddScoped<SupabaseClientFactory>();
 builder.Services.AddScoped<CurrentSessionCookieEvents>();
 builder.Services.AddScoped<AuthService>();
 builder.Services.AddScoped<BoardService>();
+builder.Services.AddScoped<IActivityDateStore, SupabaseActivityDateStore>();
 builder.Services.AddScoped<WorkspaceService>();
 builder.Services.AddScoped<ReportingService>();
 builder.Services.AddScoped<WorkManagementService>();

@@ -69,7 +69,7 @@ Em Meu trabalho, WaitingTasks com IsInTesting recebem destaque e exibem o execut
 
 O cadastro de pré-requisitos internos foi retirado; os vínculos antigos foram preservados em histórico privado e não bloqueiam atividades. Vínculos entre projetos permanecem em operação.
 
-Na visualização Tabela do quadro, atividade, responsável, equipe, cliente, classificação de projeto, status e datas podem ser editados em linha por quem pode editar a tarefa. A gravação usa `Activities/Save` e `edit_grid_activity`, com sessão, antiforgery, RLS e `row_version`; após salvar, a página recarrega preservando visão e filtros. O botão Detalhes abre o modal existente. O cadastro continua em Nova demanda.
+Na grade geral e na visualização Tabela do quadro, a edição em linha passa por `Activities/Save` com sessão e antiforgery. Para início e fim, `ActivityDateRules` converte a data civil de Brasília para UTC. `IActivityDateStore` grava somente o campo escolhido e devolve a nova versão. No Supabase, o adaptador filtra por ID, `row_version` e tarefa não arquivada, em uma única atualização com a RLS da sessão. Na Tabela do quadro, o recarregamento mantém visão e filtros. Na grade geral, a própria linha recebe a nova versão.
 
 Nas duas grades, selecionar `Suporte` recarrega a linha e permite informar SLA em minutos úteis; a tela de detalhes também permite a edição. A versão local usa a migração `20261215122412_activity_support_sla.sql`, ainda pendente de instalação. Os alertas ocorrem até 60 minutos úteis antes e após o vencimento e são deduplicados por revisão do SLA; o agendamento verifica a cada 15 minutos. A mudança de classificação não apaga SLA existente.
 

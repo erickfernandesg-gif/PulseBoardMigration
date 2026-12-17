@@ -48,6 +48,8 @@ A migração 20261210000100_activity_grid.sql cria as RPCs create_grid_activity 
 
 A migração grid_planned_dates grava início e fim editados na grade à meia-noite de America/Sao_Paulo. Ambas as migrações da grade foram aplicadas no projeto PulseBoard em 10/12/2026.
 
+Na versão local atual, `Activities/Save` converte início e fim em C# e atualiza diretamente uma das colunas `start_date` ou `due_date` de `tasks`. O filtro da atualização inclui o ID, a versão recebida e `archived_at is null`. A política `tasks_update` aplica `private.can_edit_task` e os gatilhos existentes validam o intervalo, auditam alterações e incrementam `row_version`. A RPC `apply_grid_date_plan` permanece no histórico como contrato intermediário e deixou de ser dependência dessa versão.
+
 A migração 20261211000100_task_testing.sql usa tasks.custom_fields.testing para vincular a rodada ativa e a coluna de origem. As RPCs start_task_test e finish_task_test reutilizam o handoff e a resposta à atribuição em uma transação. Gatilhos protegem etapa, executor e atribuição da rodada contra alterações por outros caminhos.
 
 A migração `20261211163505_remove_task_acceptance_and_approvals.sql` desativa aceite e validação de entrega, inclusive a exigência legada em `validate_task_integrity`, preservando bloqueios de checklist e dependências; mantém o estado interno `accepted` por compatibilidade, sem decisão do usuário. Pendências passam a ativas, revisões abertas retornam ao executor quando identificado e etapas de aprovação abertas são canceladas preservando o histórico. Testes mantêm aprovação e devolução transacionais. Aplicada ao projeto PulseBoard em 11/12/2026 com versão remota `20261211170356`; a versão correspondente da aplicação ainda precisa ser publicada.

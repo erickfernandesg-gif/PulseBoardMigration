@@ -13,11 +13,13 @@ public class ActivitiesController : Controller
 {
     private readonly SupabaseClientFactory _factory;
     private readonly BoardService _boards;
+    private readonly IActivityDateStore _dates;
 
-    public ActivitiesController(SupabaseClientFactory factory, BoardService boards)
+    public ActivitiesController(SupabaseClientFactory factory, BoardService boards, IActivityDateStore dates)
     {
         _factory = factory;
         _boards = boards;
+        _dates = dates;
     }
 
     public async Task<IActionResult> Index(string tab = "", int? year = null, string? month = null)
@@ -43,9 +45,24 @@ public class ActivitiesController : Controller
         Guid? board, Guid? team, string? month, bool mine = false)
     {
         if (!ModelState.IsValid) return BadRequest("Valor inválido.");
-        var client = await _factory.CreateForCurrentUserAsync();
         try
         {
+            if (field is "start" or "end")
+            {
+                if (!id.HasValue || id.Value == Guid.Empty || version <= 0)
+                    return BadRequest("Atividade ou versão inválida. Atualize a página.");
+                if (!ActivityDateRules.TryParseGridDate(value, out var plannedDate))
+                    return BadRequest("Informe uma data válida.");
+
+                var dateField = field == "start" ? ActivityDateField.Start : ActivityDateField.End;
+                var savedVersion = await _dates.SaveAsync(id.Value, version, dateField, plannedDate);
+                if (!savedVersion.HasValue)
+                    return BadRequest("Atividade indisponível para edição ou alterada. Atualize a página.");
+
+                return Json(new { version = savedVersion.Value.ToString(CultureInfo.InvariantCulture) });
+            }
+
+            var client = await _factory.CreateForCurrentUserAsync();
             if (field == "create" && id == null)
             {
                 var parameters = new Dictionary<string, object?>
@@ -85,18 +102,6 @@ public class ActivitiesController : Controller
                     var saved = await client.Rpc("apply_sla_deadline_plan", new { p_task_id = id, p_expected_version = version, p_minutes = minutes, p_due_at = due });
                     return Json(new { version = saved.Content });
                 }
-                if (field is "start" or "end")
-                {
-                    if (!ActivityDateRules.TryParseGridDate(value, out var plannedDate))
-                        return BadRequest("Informe uma data válida.");
-                    var saved = await client.Rpc("apply_grid_date_plan", new
-                    {
-                        p_id = id, p_version = version, p_field = field,
-                        p_at = plannedDate?.ToString("O", CultureInfo.InvariantCulture)
-                    });
-                    return Json(new { version = saved.Content });
-                }
-
                 var parameters = new { p_id = id, p_version = version, p_field = field, p_value = value };
                 var result = field is "status" or "responsible"
                     ? await _factory.RunTaskMutationAsync(client, "edit_grid_activity", parameters)

@@ -62,6 +62,13 @@ async function createFixture() {
     const sla = readFileSync(join(root,'supabase/migrations/20261215124431_sla_deadline_plan.sql'),'utf8');
     sections.push(sla.match(/create or replace function public\.update_task_with_sla_plan\([\s\S]*?end \$\$;/)[0]);
     for (const sql of sections) await db.exec(sql);
+    const validateDateRange = planning.match(/if new\.start_date is not null and new\.due_date is not null and new\.due_date<new\.start_date then[\s\S]*?end if;/)[0];
+    await db.exec(`
+        create function private.validate_fixture_task_dates() returns trigger language plpgsql as
+        $$begin ${validateDateRange} return new; end$$;
+        create trigger validate_fixture_task_dates before update of start_date, due_date on public.tasks
+          for each row execute function private.validate_fixture_task_dates();
+    `);
     await db.exec(readFileSync(triggerMigration, 'utf8'));
     await db.exec(`create trigger execute_task_automations before update of status,priority,assigned_to
         on public.tasks for each row execute function public.execute_task_automations();`);

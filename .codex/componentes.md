@@ -109,7 +109,9 @@ WorkManagementService.Testing.cs valida o envio e o resultado de testes. Views/W
 
 `Domain/RecurringTaskPlanner.cs` decide a ocorrência, a próxima data e a etapa de tarefas recorrentes. `Services/RecurringTaskJob.cs` lista as regras elegíveis e envia planos transacionais ao Supabase. `Domain/BudgetAlertRules.cs` decide o limiar, a mensagem e a faixa de deduplicação do orçamento. `Services/BudgetAlertJob.cs` usa o agregado de custos históricos retornado pelo banco. Ambos são executados por `ScheduledOperationService` quando habilitados.
 
-`TaskTestingRules` valida o início da rodada e define o resultado do encerramento. `WorkManagementService.Testing.cs` e `WorkManagementService` enviam a versão da atividade junto com o plano. `ActivityDateRules` converte a data civil editada na grade para um instante de Brasília antes da RPC. O Planejamento usa `PlanningRules.WouldCreatePortfolioCycle` sobre os vínculos visíveis à sessão.
+`TaskTestingRules` valida o início da rodada e define o resultado do encerramento. `WorkManagementService.Testing.cs` e `WorkManagementService` enviam a versão da atividade junto com o plano. O Planejamento usa `PlanningRules.WouldCreatePortfolioCycle` sobre os vínculos visíveis à sessão.
+
+Na edição de início e fim pela grade, `ActivityDateRules` converte a data civil de Brasília para UTC. `IActivityDateStore` define a gravação condicional e o retorno da versão da tarefa. `Services/SupabaseActivityDateStore.cs` implementa esse contrato com uma atualização da tabela `tasks` pela sessão do usuário.
 
 `Domain/TaskAutomationRules.cs` avalia os gatilhos de etapa, prioridade e atribuição e escolhe os efeitos na ordem fornecida pelo banco. `TaskAutomationRpc` coordena a sondagem com rollback e a execução com plano usando a mesma RPC e a mesma sessão. `SupabaseClientFactory` envia o identificador temporário apenas na chamada em execução. A integração cobre edição de tarefa, Kanban, campos de etapa e responsável na grade, ações em massa, repasse, devolução e início e término de testes.
 
