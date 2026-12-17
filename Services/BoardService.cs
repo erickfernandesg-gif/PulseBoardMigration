@@ -18,11 +18,16 @@ public class BoardService
         _logger = logger;
     }
 
-    public async Task<List<Board>> GetBoardsAsync()
+    public async Task<List<BoardListItem>> GetBoardsAsync()
     {
         var client = await _clientFactory.CreateForCurrentUserAsync();
         var response = await client.From<Board>().Get();
-        return response.Models.OrderByDescending(b => b.CreatedAt).ToList();
+        var accessibleBoards = response.Models.ToDictionary(board => board.Id);
+        var summaries = await client.Rpc<List<BoardSummary>>("list_board_summaries", new { })
+            ?? throw new InvalidOperationException("Não foi possível carregar a lista de projetos.");
+
+        return summaries.Select(summary => new BoardListItem(
+            summary, accessibleBoards.GetValueOrDefault(summary.Id))).ToList();
     }
 
     public async Task<Board?> CreateBoardAsync(string name, string? description, Guid ownerId, string? operationProfile = null, DateTime? plannedStart = null, DateTime? plannedEnd = null, decimal? budgetAmount = null)

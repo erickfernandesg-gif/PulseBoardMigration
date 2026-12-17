@@ -12,8 +12,11 @@ O [manual do sistema](../MANUAL_DO_SISTEMA.md) descreve as ações do usuário. 
 
 ## Quadros e tarefas
 
-1. `Boards/Details` carrega o `BoardDetailsViewModel`, que alimenta Kanban, tabela, Gantt, modais e histórico. Colunas são configuradas no JSON do projeto, com cor, título e limite WIP.
+`Boards/Index` lista os resumos de todos os projetos para perfis ativos, incluindo os arquivados. A consulta `list_board_summaries` usa a sessão do usuário. A tela usa a consulta habitual de quadros para identificar os projetos em que pode oferecer o link de detalhes e os controles existentes.
+
+1. `Boards/Details` carrega o `BoardDetailsViewModel`, que alimenta Kanban, tabela, Gantt, modais e histórico. O servidor aplica o filtro inicial de ciclo e pessoa aos cartões, linhas e contadores. Sem filtros na URL, seleciona o ciclo atual e o usuário da sessão entre as pessoas disponíveis. O filtro de pessoa considera atribuições e colaborações. Colunas são configuradas no JSON do projeto, com cor, título e limite WIP.
 2. Criação, edição, movimentação e reagendamento passam por `BoardService` e RPCs. Preserve a ordenação, o contrato de parâmetros e os checks de `row_version` na edição e no Gantt. Uma versão desatualizada deve resultar em conflito em vez de sobrescrever uma mudança.
+   Após salvar a edição de uma atividade, `boards.js` fecha o modal e recarrega o quadro com a visualização e os filtros selecionados. A URL perde os parâmetros que abririam o modal automaticamente. Quando a edição falha, o formulário permanece aberto com a mensagem de erro.
 3. `PulseTask.Status` é a coluna do quadro. `WorkflowState` representa a fase operacional da tarefa, como `inbox`, `in_progress`, `waiting_review` ou `changes_requested`. `TaskAssignment.Status` é o estado da atribuição, como `pending` ou `accepted`. Elementos da UI e automações dependem dessas distinções.
 4. Vínculos entre projetos e checklists pendentes podem impedir a conclusão. Aceite de atribuição e aprovações de entrega foram descontinuados.
 5. `DeleteBoard` e `DeleteTask` são ações de arquivamento. Há ações próprias para restauração e exclusão definitiva. Exclusão definitiva de quadro exige dono ou admin e confirmação pelo nome. Exclusão definitiva de tarefa usa `permanently_delete_archived_task`, com caminho para arquivar antes. O banco impede a exclusão de tarefas com apontamentos, inclusive em cascata ao excluir um quadro.

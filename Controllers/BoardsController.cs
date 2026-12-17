@@ -49,8 +49,12 @@ public class BoardsController : Controller
     public async Task<IActionResult> Details(Guid id)
     {
         var model = await _boardService.GetBoardDetailsAsync(id);
-        if (model != null && TryUserId(out var userId)) model.CurrentUserId = userId;
-        return model == null ? NotFound() : View(model);
+        if (model == null) return NotFound();
+
+        if (TryUserId(out var userId)) model.CurrentUserId = userId;
+        model.InitializeFilters(DateTime.UtcNow.ToString("yyyy-MM"),
+            Request.Query["filterMonth"].FirstOrDefault(), Request.Query["filterUser"].FirstOrDefault());
+        return View(model);
     }
 
     [HttpPost]

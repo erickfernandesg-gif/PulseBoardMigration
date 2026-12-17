@@ -20,7 +20,7 @@
                     ("project", "Projeto", project, ActivityGrid.Projects.Select(p => (p, p))),
                     ("status", "Status", task.Status, Model.Columns.Select(c => (c.Id, c.Title)))
                 };
-                <tr class="task-filter-row hover:bg-slate-50" data-id="@task.Id" data-version="@task.RowVersion" data-target-month="@task.TargetMonth" data-assigned-to="@task.AssignedTo" data-collaborators="@string.Join(",", collaboratorIds)">
+                <tr class="task-filter-row hover:bg-slate-50" hidden="@(!Model.InitiallyVisibleTasks.Contains(task.Id))" data-id="@task.Id" data-version="@task.RowVersion" data-target-month="@task.TargetMonth" data-assigned-to="@task.AssignedTo" data-collaborators="@string.Join(",", collaboratorIds)">
                     <td><div class="flex items-center gap-1 px-2">
                         @if(task.IsBlocked){<i data-lucide="triangle-alert" class="h-4 w-4 shrink-0 text-red-500" aria-label="Atividade bloqueada"></i>}
                         <input aria-label="Atividade" class="min-w-60 p-2 disabled:bg-transparent" data-field="title" maxlength="200" value="@task.Title" disabled="@(!canEdit)">

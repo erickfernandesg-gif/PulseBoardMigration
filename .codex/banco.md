@@ -34,6 +34,7 @@
 
 ## RLS, armazenamento e jobs
 
+- A migração `20261217204340_boards_catalog_visibility.sql` adiciona `list_board_summaries()` para a lista de projetos. A função exige perfil ativo e retorna ID, nome, descrição, situação, saúde e perfil de operação de todos os projetos, ordenados do mais recente ao mais antigo. A execução é concedida a `authenticated`. As políticas de acesso às tabelas continuam aplicadas às consultas de detalhes e às operações de alteração.
 - Trate os atributos PostgREST e os nomes/assinaturas das RPCs como contratos entre C# e SQL. Alterações de autorização devem considerar identidade, projeto, equipe, participação na tarefa e privilégios das funções.
 - Use o cliente da sessão para consultas e metadados. `ServiceRoleKey` é reservada às operações privilegiadas do servidor, como administração de identidade e acesso aos objetos privados após verificar a autorização aplicável. Mantenha a chave fora do Git e do navegador.
 - Os buckets privados são `task-chat` (imagens da conversa) e `task-files` (arquivos da tarefa). `BoardService` resolve o bucket pelo caminho armazenado ao baixar e remover arquivos. Arquivamento preserva os objetos. A exclusão definitiva remove objetos após a exclusão no banco, com tratamento de falha de Storage.

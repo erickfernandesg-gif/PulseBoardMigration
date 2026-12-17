@@ -45,7 +45,7 @@ As páginas de gestão usam as políticas `ManagerOrAdmin`; faturamento usa `Fin
 | Área | Rota | Quem usa | Finalidade |
 |---|---|---|---|
 | Início / Meu trabalho | `/Work` | Todos | Caixa operacional pessoal: atenção, próximas tarefas, itens aguardando terceiros e concluídas. |
-| Projetos | `/Boards` | Todos autorizados | Lista e cria projetos; abre os quadros. |
+| Projetos | `/Boards` | Usuários com perfil ativo | Lista todos os projetos, permite criar e abre os quadros conforme a permissão de cada usuário. |
 | Detalhe do projeto | `/Boards/Details/{id}` | Participantes | Kanban, tabela ou Gantt; detalhes de cada tarefa. |
 | Operações do projeto | `/BoardOperations/Index?id={id}` | Gestor do projeto | Colunas, WIP, espelhos, dependências e ações em massa. |
 | Importação | `/BoardOperations/Import?id={id}` | Gestor do projeto | Prévia e importação de `.xlsx` ou `.csv`. |
@@ -65,6 +65,8 @@ O topo contém busca global (tarefas, comentários e arquivos) e central de noti
 ### Projeto (board)
 
 Cada projeto é um registro em `boards`. Tem responsável, descrição, status (`active`, `paused`, `archived`), saúde (`on_track`, `at_risk`, `off_track`, `on_hold`), início/fim planejados, orçamento e uma configuração JSON de colunas.
+
+A página Projetos mostra todos os projetos aos usuários com perfil ativo, inclusive os arquivados. Para um projeto fora do seu escopo, a tela exibe o resumo. Os detalhes e as ações seguem as permissões daquele projeto.
 
 As colunas padrão são Caixa de Entrada, A Fazer, Em Execução, Homologação e Concluído, mas um gestor pode renomeá-las, definir cor, limite WIP . Arquivar é reversível e preserva tarefas, horas, conversas e histórico. A exclusão definitiva exige autorização do proprietário ou de um administrador e confirmação pelo nome do projeto. O banco bloqueia a exclusão se houver tarefas com apontamentos de horas.
 
@@ -201,7 +203,7 @@ Gatilhos registram mudanças de status e conversa, recalculam as horas da tarefa
 - O login é feito no Supabase e a aplicação cria um cookie de autenticação ASP.NET; a sessão expira em oito horas com renovação deslizante.
 - O token de acesso do usuário é mantido somente no ticket criptografado do cookie e usado para criar o cliente Supabase com seu contexto RLS.
 - A `ServiceRoleKey` é usada só no servidor para administração e Storage privado. Nunca pode ir ao navegador ou ao Git.
-- Políticas RLS restringem quadros, tarefas e registros relacionados aos participantes autorizados.
+- Políticas RLS controlam o acesso a quadros, tarefas e registros relacionados. A página Projetos disponibiliza o resumo de todos os projetos a perfis ativos.
 - Perfis desativados são impedidos de operar e o campo de função possui proteção adicional no banco.
 - Comentários apagados são exclusão lógica para manter trilha de auditoria; projetos e tarefas são arquivados/restaurados em vez de removidos definitivamente.
 
@@ -289,3 +291,8 @@ No topo de **Detalhes da demanda**, o responsável também pode concluir e devol
 O cadastro de pré-requisitos entre atividades do mesmo projeto foi removido. Vínculos antigos foram desativados e preservados em histórico protegido. Vínculos entre projetos continuam disponíveis em Operações do projeto.
 
 Na grade Atividades e na Tabela do quadro, selecione Suporte na coluna Projeto para editar SLA em minutos úteis. O SLA também aparece em Detalhes → Resumo e planejamento → Atendimento e exceções. A contagem é de 9h às 18h, horário de Brasília, sem fins de semana e feriados aplicáveis; alterações de SLA iniciam nova rodada de alertas. O agendamento pode sofrer atrasos.
+
+
+Ao abrir o quadro, o ciclo atual e seu nome já vêm selecionados. O filtro de pessoa inclui as atividades atribuídas a você e aquelas em que você colabora. Você pode trocar a pessoa, escolher **Toda a equipe** ou mudar o ciclo. Ao recarregar a página, os filtros escolhidos são mantidos.
+
+Ao salvar uma edição com sucesso, você volta ao quadro na mesma visualização e com os filtros selecionados. Se a edição falhar, o modal permanece aberto com a mensagem e os valores que você preencheu.

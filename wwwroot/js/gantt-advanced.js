@@ -63,7 +63,6 @@ function initGanttControls() {
         clearTimeout(ganttResizeTimer);
         ganttResizeTimer = setTimeout(() => renderGantt(true), 180);
     });
-    updateGanttIndicators(ganttAllTasks);
 }
 
 function ensureGantt() {

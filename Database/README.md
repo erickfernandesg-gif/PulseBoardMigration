@@ -48,7 +48,7 @@ Os scripts de upgrade são idempotentes sempre que possível. Alterações de pr
 
 ## Verificações obrigatórias
 
-- Usuário comum visualiza apenas Boards em que participa.
+- Em `/Boards`, um perfil ativo visualiza o resumo de todos os projetos após a instalação da migração de catálogo. O acesso ao detalhe continua limitado ao escopo autorizado no modo padrão.
 - Executor consegue aceitar, concluir, devolver e transferir uma atribuição.
 - Uma tarefa não conclui com vínculo pendente entre projetos ou checklist pendente.
 - Arquivar preserva horas, comentários, arquivos e histórico.
@@ -65,3 +65,6 @@ As migrações de teste e remoção de aceite em `supabase/migrations/20261211*.
 Aplique `supabase/migrations/20261215115236_retire_internal_task_prerequisites.sql` após as migrações de 11/12. No PulseBoard foi aplicada como `20261215115414_retire_internal_task_prerequisites`: vínculos internos são preservados em histórico privado e deixam de bloquear; vínculos entre projetos permanecem. A migração e as regressões de teste e transferência foram validadas com rollback antes da aplicação.
 
 Para o SLA por atividade, aplique em ordem as migrações activity_support_sla, sla_apply_alert_plan e sla_deadline_plan. O prazo é calculado pelo C#; preserve o cron anterior até comprovar o novo executor autenticado e então desative-o.
+
+
+A migração `supabase/migrations/20261217204340_boards_catalog_visibility.sql` foi aplicada ao PulseBoard em 17/12/2026 e registrada como `20261217204839_boards_catalog_visibility`. A validação no Supabase confirmou o retorno dos cinco projetos para um perfil comum ativo e preservou as políticas de `boards`. A lista em `/Boards` depende da publicação da aplicação correspondente.

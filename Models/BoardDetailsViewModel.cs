@@ -26,6 +26,33 @@ public class BoardDetailsViewModel
     public List<TaskApprovalStep> ApprovalSteps { get; set; } = new();
     public List<ApprovalDelegation> ApprovalDelegations { get; set; } = new();
     public List<TaskTemplate> TaskTemplates { get; set; } = new();
+
+    public IReadOnlyList<string> FilterMonths { get; private set; } = Array.Empty<string>();
+    public string SelectedFilterMonth { get; private set; } = "";
+    public Guid? SelectedFilterUser { get; private set; }
+    public IReadOnlySet<Guid> InitiallyVisibleTasks { get; private set; } = new HashSet<Guid>();
+
+    public void InitializeFilters(string currentMonth, string? requestedMonth, string? requestedUser)
+    {
+        FilterMonths = Tasks.Select(task => task.TargetMonth).OfType<string>()
+            .Where(month => !string.IsNullOrWhiteSpace(month))
+            .Append(currentMonth).Distinct().OrderByDescending(month => month).ToList();
+        SelectedFilterMonth = requestedMonth is "" or "inbox" ||
+            (requestedMonth != null && FilterMonths.Contains(requestedMonth)) ? requestedMonth : currentMonth;
+
+        SelectedFilterUser = requestedUser == "" ? null
+            : Guid.TryParse(requestedUser, out var userId) && Profile(userId) != null ? userId
+            : Profile(CurrentUserId)?.Id;
+
+        var collaboratingTasks = Collaborators.Where(item => item.UserId == SelectedFilterUser)
+            .Select(item => item.TaskId).ToHashSet();
+        InitiallyVisibleTasks = Tasks.Where(task =>
+            (SelectedFilterMonth == "" || (SelectedFilterMonth == "inbox"
+                ? string.IsNullOrEmpty(task.TargetMonth) : task.TargetMonth == SelectedFilterMonth)) &&
+            (!SelectedFilterUser.HasValue || task.AssignedTo == SelectedFilterUser || collaboratingTasks.Contains(task.Id)))
+            .Select(task => task.Id).ToHashSet();
+    }
+
     public bool CanManageBoard
     {
         get

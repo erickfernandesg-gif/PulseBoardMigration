@@ -30,7 +30,7 @@ A rota convencional é `/{controller}/{action}/{id?}`. `Dashboard/Index` é o de
 |---|---|
 | `SupabaseClientFactory.cs` | Cria clientes anônimo, autenticado e privilegiado. Compartilha o cliente autenticado e a sessão renovada dentro da requisição. |
 | `AuthService.cs` | Login Supabase, validação de perfil ativo, logout, solicitação de recuperação, redefinição e troca de senha. |
-| `BoardService.cs` | CRUD e detalhes de quadro, tarefas e subtarefas, movimentação e reagendamento, arquivamento/restauração, histórico, conversa, anexos, arquivos, checklist e apontamentos. Orquestra RPCs atômicas e armazenamento privado. |
+| `BoardService.cs` | CRUD e detalhes de quadro, tarefas e subtarefas, movimentação e reagendamento, arquivamento/restauração, histórico, conversa, anexos, arquivos, checklist e apontamentos. A lista em `Views/Boards/Index.cshtml` usa `BoardListItem` com o resumo de `list_board_summaries` e o quadro completo quando já acessível pela consulta habitual. Orquestra RPCs atômicas e armazenamento privado. |
 | `BoardOperationsService.cs` | Escopo de gestão, colunas e WIP, ações em massa, espelhos, dependências entre projetos e importação. |
 | `WorkspaceService.cs` | Perfil, organização, equipes, clientes, usuários e taxas. Mantém o editor de automação por projeto. Tem métodos de notificação, enquanto os endpoints da central atual chamam `WorkManagementService`. |
 | `WorkManagementService.cs` | Monta Meu trabalho, preferências/notificações e chama RPCs de atribuição e revisão. Calcula carga e riscos no Painel de gestão, delimita o acesso ao detalhe por pessoa e monta o cronograma. Persiste capacidade e dependências de tarefa. |
@@ -69,7 +69,7 @@ O painel usa `ManagementViewModel` e `ManagementPersonWorkload` para os indicado
 | `Views/Boards/Details.cshtml` e parciais `_TableBoard`/`_GanttBoard` | Composição do quadro e das visualizações, com modal `_TaskDetailsModal`. |
 | `Views/Planning/` | Painel com parciais de visão geral, capacidade, prazos e modelos/recorrências. |
 | `Views/Management/` | Painel de gestão com filtros, cartões e barras de carga. O detalhe agrupa tarefas por projeto e permite editar capacidade semanal. |
-| `wwwroot/js/boards.js` | Abas, filtros, Kanban com arraste, formulários AJAX, antiforgery, modais, conversa, checklist e exclusão. |
+| `wwwroot/js/boards.js` | Abas, filtros, Kanban com arraste, formulários AJAX, antiforgery, modais e exclusão. Depois da renderização inicial pelo servidor, atualiza cartões, linhas e métricas quando o usuário troca os filtros. Persiste ciclo e pessoa na URL, inclusive valores vazios para as opções abrangentes. Na aba Conversa e execução, carrega as listas da tarefa, seleciona a mensagem respondida e atualiza o progresso do checklist após confirmar a gravação. |
 | `wwwroot/js/gantt-advanced.js` | Gantt do quadro, filtros, indicadores, dependências e reagendamento. |
 | `wwwroot/js/schedule.js` | Renderiza o DHTMLX Gantt em modo de consulta, com projetos expansíveis, botão Hoje e escalas Semana/Mês. Aplica os filtros e o destaque de caminho crítico recebidos do PulseBoard. |
 | `wwwroot/lib/dhtmlx-gantt/` | Distribuição local do DHTMLX Gantt Community 10.1.0 (MIT), usada apenas no Cronograma. |

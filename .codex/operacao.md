@@ -22,6 +22,8 @@
 
 ## Render
 
+Em novos ambientes, aplique `20261217204340_boards_catalog_visibility.sql` antes de publicar a versão que usa a lista ampliada de projetos. A migração já está instalada no Supabase PulseBoard sob a versão `20261217204839_boards_catalog_visibility`. Após publicar a aplicação correspondente, valide em `/Boards` um usuário sem vínculo com um projeto ativo e outro arquivado. Ambos devem aparecer. Confira que o detalhe de um projeto fora do escopo continua sujeito às permissões existentes.
+
 `render.yaml` descreve um serviço Docker de teste, com ambiente `Staging`, gatilho por commit e health check em `/health`. O container publica na porta `10000` e roda como usuário sem privilégios administrativos. As chaves de Data Protection ficam em `App_Data/keys` por padrão. Ao usar volume persistente, a configuração `DataProtection__KeysPath` aponta para o diretório montado.
 
 ## Atualização do mapa

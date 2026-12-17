@@ -104,25 +104,20 @@ function selectBoardView(target) {
     }
 }
 
-function persistBoardViewState() {
+function persistBoardViewState({ clearTaskLink = false } = {}) {
     const url = new URL(window.location.href);
     const currentView = [...document.querySelectorAll('[data-view-target]')]
         .find(button => !button.classList.contains('text-slate-600'))?.dataset.viewTarget || 'kanban';
     const month = document.getElementById('filterMonth')?.value || '';
     const user = document.getElementById('filterUser')?.value || '';
-    if (month) url.searchParams.set('filterMonth', month); else url.searchParams.delete('filterMonth');
-    if (user) url.searchParams.set('filterUser', user); else url.searchParams.delete('filterUser');
+    url.searchParams.set('filterMonth', month);
+    url.searchParams.set('filterUser', user);
     if (currentView !== 'kanban') url.searchParams.set('view', currentView); else url.searchParams.delete('view');
+    if (clearTaskLink) {
+        url.searchParams.delete('taskId');
+        url.searchParams.delete('tab');
+    }
     window.history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`);
-}
-
-function restoreBoardFilterState(month, user) {
-    const parameters = new URLSearchParams(window.location.search);
-    const setIfAvailable = (element, value) => {
-        if (value && [...element.options].some(option => option.value === value)) element.value = value;
-    };
-    if (month) setIfAvailable(month, parameters.get('filterMonth'));
-    if (user) setIfAvailable(user, parameters.get('filterUser'));
 }
 
 let ganttAllTasks = [];
@@ -247,7 +242,13 @@ function initAjaxForms() {
                 if (!response.ok || !result.success) {
                     throw new Error(result.message || 'Operação não concluída.');
                 }
-                rememberTaskDetails(form, result.message);
+                if (form.id === 'editTaskForm') {
+                    sessionStorage.removeItem('boards.reopenTask');
+                    persistBoardViewState({ clearTaskLink: true });
+                    window.closeTaskDetailsModal();
+                } else {
+                    rememberTaskDetails(form, result.message);
+                }
                 window.location.reload();
             } catch (error) {
                 showFormError(form, error.message || 'Erro de comunicação.');
@@ -445,10 +446,11 @@ function rememberTaskDetails(form, serverMessage) {
     const activityForms = ['commentForm', 'checklistForm', 'timeLogForm', 'subtaskForm', 'taskFileForm'];
     const workflowForms = ['returnQuestionForm', 'handoffTaskForm'];
     const taskId = form.elements.namedItem('taskId')?.value || form.elements.namedItem('parentTaskId')?.value;
-    if (!taskId || (!activityForms.includes(form.id) && !workflowForms.includes(form.id) && form.id !== 'editTaskForm')) return;
+    const tab = activityForms.includes(form.id) ? 'activity' : workflowForms.includes(form.id) ? 'workflow' : null;
+    if (!taskId || !tab) return;
     sessionStorage.setItem('boards.reopenTask', JSON.stringify({
         taskId,
-        tab: activityForms.includes(form.id) ? 'activity' : workflowForms.includes(form.id) ? 'workflow' : 'summary',
+        tab,
         status: serverMessage || (form.id === 'commentForm' ? 'Mensagem enviada e registrada no histórico.' : '')
     }));
 }
@@ -518,7 +520,6 @@ function renderChatImagePreview(files) {
 function initFilters() {
     const month = document.getElementById('filterMonth');
     const user = document.getElementById('filterUser');
-    restoreBoardFilterState(month, user);
     const matchesFilters = item => {
         const monthOk = !month?.value ||
             (month.value === 'inbox' ? !item.dataset.targetMonth : item.dataset.targetMonth === month.value);
@@ -528,7 +529,7 @@ function initFilters() {
     };
     const apply = () => {
         document.querySelectorAll('.kanban-task, .task-filter-row').forEach(item => {
-            item.classList.toggle('hidden', !matchesFilters(item));
+            item.hidden = !matchesFilters(item);
         });
         const tasks = [...document.querySelectorAll('[data-task-metric]')].filter(matchesFilters);
         const setText = (id, value) => { const element = document.getElementById(id); if (element) element.textContent = value; };
@@ -548,7 +549,6 @@ function initFilters() {
     };
     month?.addEventListener('change', applyAndPersist);
     user?.addEventListener('change', applyAndPersist);
-    apply();
 }
 
 async function postForm(url, values) {
