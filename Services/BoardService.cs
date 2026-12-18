@@ -92,16 +92,6 @@ public class BoardService
         return await client.From<Board>().Where(b => b.Id == boardId).Single();
     }
 
-    public async Task<List<PulseTask>> GetTasksByBoardIdAsync(Guid boardId)
-    {
-        var client = await _clientFactory.CreateForWorkspaceAsync();
-        var response = await client.From<PulseTask>().Where(t => t.BoardId == boardId).Get();
-        return response.Models.Where(t => t.ArchivedAt == null)
-            .OrderBy(t => t.PositionIndex)
-            .ThenBy(t => t.CreatedAt)
-            .ToList();
-    }
-
     public async Task<BoardDetailsViewModel?> GetBoardDetailsAsync(Guid boardId)
     {
         var board = await GetBoardByIdAsync(boardId);
@@ -920,27 +910,6 @@ public class BoardService
         if (!validStatuses.Contains(status, StringComparer.OrdinalIgnoreCase))
         {
             throw new InvalidOperationException("A etapa selecionada não existe neste quadro.");
-        }
-    }
-
-    private static async Task ReplaceCollaboratorsAsync(
-        Supabase.Client client,
-        Guid taskId,
-        IEnumerable<Guid> collaboratorIds)
-    {
-        await client.From<TaskCollaborator>()
-            .Where(collaborator => collaborator.TaskId == taskId)
-            .Delete();
-
-        foreach (var userId in collaboratorIds.Where(id => id != Guid.Empty).Distinct())
-        {
-            await client.From<TaskCollaborator>().Insert(new TaskCollaborator
-            {
-                TaskId = taskId,
-                UserId = userId,
-                Role = "collaborator",
-                CreatedAt = DateTime.UtcNow
-            });
         }
     }
 

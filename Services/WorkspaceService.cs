@@ -50,22 +50,6 @@ public class WorkspaceService
         return await client.From<Profile>().Where(p => p.Id == id).Single();
     }
 
-    public async Task<List<ActivityLog>> GetNotificationsAsync()
-    {
-        var client = await _clientFactory.CreateForCurrentUserAsync();
-        var response = await client.From<ActivityLog>().Get();
-        return response.Models.OrderByDescending(x => x.CreatedAt).Take(30).ToList();
-    }
-
-    public async Task MarkNotificationsReadAsync(Guid userId)
-    {
-        var client = await _clientFactory.CreateForCurrentUserAsync();
-        await client.From<Profile>()
-            .Where(p => p.Id == userId)
-            .Set(p => p.LastReadNotificationsAt, DateTime.UtcNow)
-            .Update();
-    }
-
     public async Task<bool> UpdateProfileAsync(Guid id, string fullName)
     {
         var client = await _clientFactory.CreateForCurrentUserAsync();

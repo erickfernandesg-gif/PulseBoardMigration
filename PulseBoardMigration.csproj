@@ -16,6 +16,7 @@
   <ItemGroup>
     <Compile Remove="PulseBoardMigration.Tests\**\*.cs" />
     <Content Remove="PulseBoardMigration.Tests\**\*" />
+    <Content Update="appsettings.Local.json" CopyToOutputDirectory="Never" CopyToPublishDirectory="Never" />
     <None Remove="PulseBoardMigration.Tests\**\*" />
   </ItemGroup>
 

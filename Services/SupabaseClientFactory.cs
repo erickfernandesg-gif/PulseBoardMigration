@@ -32,7 +32,7 @@ public class SupabaseClientFactory
         if (string.IsNullOrWhiteSpace(url) || string.IsNullOrWhiteSpace(key))
         {
             throw new InvalidOperationException(
-                "Configure Supabase:Url e Supabase:AnonKey usando variáveis de ambiente ou User Secrets.");
+                "Configure Supabase:Url e Supabase:AnonKey no appsettings.Local.json, em variáveis de ambiente ou em User Secrets.");
         }
 
         return CreateClient(url, key);

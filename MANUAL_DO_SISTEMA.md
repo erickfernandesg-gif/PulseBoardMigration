@@ -34,11 +34,13 @@ Há três papéis gravados em `profiles.role`.
 
 | Perfil | Acesso principal |
 |---|---|
-| `user` | Projetos e tarefas de qualquer equipe nas telas de Projetos e Atividades, Meu trabalho, comentários, apontamentos, notificações e perfil. |
-| `manager` | Tudo que um usuário faz, além de planejamento, equipe, cronograma, relatórios, faturamento e organização. |
+| `user` | Resumos de projetos, atividades e detalhes conforme seu escopo, Meu trabalho, comentários, apontamentos, notificações e perfil. |
+| `manager` | Recursos do usuário e acesso a planejamento, gestão da equipe, cronograma, indicadores e faturamento. |
 | `admin` | Mesmos módulos gerenciais, com administração de usuários, equipes, clientes e dados organizacionais. |
 
 As páginas de gestão usam as políticas `ManagerOrAdmin`; faturamento usa `FinanceAccess` (hoje concede a `admin` e `manager`). A autorização de telas é uma proteção adicional: as políticas RLS do Supabase continuam limitando as linhas devolvidas ao usuário autenticado.
+
+Quando o ambiente habilita operações compartilhadas, as ações previstas de quadros e atividades podem abranger projetos de outras equipes. Consulte a [auditoria técnica](.codex/auditoria.md) para conferir as diferenças entre esta versão e o ambiente hospedado.
 
 ## 3. Mapa da navegação
 

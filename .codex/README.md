@@ -9,5 +9,6 @@ O PulseBoard organiza projetos, tarefas, pessoas, capacidade e faturamento. A ap
 | Supabase, RLS, armazenamento, RPCs e migrações | [Banco de dados](banco.md) |
 | Configuração local, testes, deploy e atualização deste mapa | [Operação e validação](operacao.md) |
 | Operação pela perspectiva do usuário | [Manual do sistema](../MANUAL_DO_SISTEMA.md) |
+| Estado verificado do checkout, Render e banco hospedado | [Auditoria técnica](auditoria.md) |
 
 Comece em `Program.cs` para DI, middleware, políticas e rota padrão. Para um comportamento específico, parta do controller indicado no catálogo e confira as regras de persistência em SQL. Os arquivos descrevem o que está versionado neste checkout. O estado de um ambiente Supabase ou Render deve ser verificado no ambiente correspondente.

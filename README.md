@@ -1,28 +1,50 @@
-# PulseBoard — migração ASP.NET Core MVC
+# PulseBoard
 
-Migração do PulseBoard original (Next.js/React) para ASP.NET Core MVC em .NET 7,
-mantendo o Supabase como autenticação e banco PostgreSQL.
+Aplicação ASP.NET Core MVC e Razor para gestão de projetos, atividades,
+equipes e faturamento. O Supabase fornece autenticação, PostgreSQL e armazenamento.
+Após o login, a entrada padrão é a grade de atividades em `/Activities`.
 
-Para manutenção do código, consulte [AGENTS.md](AGENTS.md) e o
-[mapa técnico](.codex/README.md). Para operação do produto, consulte o
-[manual do sistema](MANUAL_DO_SISTEMA.md).
+## Onde começar
+
+| Caminho | O que procurar |
+|---|---|
+| [Program.cs](Program.cs) e [Security/](Security/) | Inicialização, autenticação, políticas de acesso, antiforgery e registro dos serviços. |
+| [Controllers/](Controllers/) e [Services/](Services/) | Rotas MVC, leitura e gravação pelo Supabase, armazenamento e tarefas em segundo plano. |
+| [Domain/](Domain/) e [Models/](Models/) | Regras de negócio, entidades do banco e dados de apresentação. |
+| [Views/](Views/) e [wwwroot/](wwwroot/) | Telas Razor, componentes compartilhados, scripts, estilos e bibliotecas do navegador. |
+| [Database/](Database/) e [supabase/migrations/](supabase/migrations/) | Esquema base, upgrades históricos, deltas versionados e testes de banco. |
+| [PulseBoardMigration.Tests/](PulseBoardMigration.Tests/) | Testes de domínio, sessão, filtros e integrações. |
+
+Antes de editar, leia [AGENTS.md](AGENTS.md) e o [mapa técnico](.codex/README.md).
+O [manual funcional](MANUAL_DO_SISTEMA.md) descreve o uso por perfil. A
+[auditoria técnica](.codex/auditoria.md) registra as diferenças verificadas entre
+o código, o Render e o banco hospedado.
 
 ## Pré-requisitos
 
 - SDK .NET compatível com `net7.0` e runtime ASP.NET Core 7
 - Projeto Supabase
-- Node.js não é necessário
+- Node.js é usado pelos testes SQL isolados. A aplicação web funciona sem uma etapa de build Node.js.
 
 ## Configuração
 
-Nunca grave chaves reais no Git. Configure com User Secrets ou variáveis de ambiente:
+Crie `appsettings.Local.json` no diretório da aplicação. Preencha a URL do projeto,
+a chave pública e a chave secreta da API do Supabase.
 
-```powershell
-dotnet user-secrets init
-dotnet user-secrets set "Supabase:Url" "https://SEU-PROJETO.supabase.co"
-dotnet user-secrets set "Supabase:AnonKey" "SUA-CHAVE-PUBLICA"
-dotnet user-secrets set "Supabase:ServiceRoleKey" "SUA-CHAVE-SERVICE-ROLE"
+```json
+{
+  "Supabase": {
+    "Url": "https://SEU-PROJETO.supabase.co",
+    "AnonKey": "SUA-CHAVE-PUBLICA",
+    "ServiceRoleKey": "SUA-CHAVE-SECRETA"
+  }
+}
 ```
+
+O arquivo fica fora do Git, do contexto Docker e do pacote de publicação.
+Em instalações que usam esse formato, coloque o arquivo no diretório de conteúdo
+do servidor após publicar. O arquivo prevalece sobre User Secrets. Variáveis de
+ambiente e argumentos de linha de comando continuam com prioridade maior.
 
 `ServiceRoleKey` é usada apenas no servidor para operações privilegiadas,
 incluindo administração e acesso aos buckets privados de imagens e arquivos das
@@ -34,8 +56,8 @@ e as dependências das migrações em [banco de dados](.codex/banco.md).
 ## Execução
 
 ```powershell
-dotnet restore
-dotnet run
+dotnet restore PulseBoardMigration.sln
+dotnet run --project PulseBoardMigration.csproj
 ```
 
 ## Ambiente de teste no Render
@@ -65,24 +87,13 @@ DataProtection__KeysPath=/var/data/keys
 
 Não exponha `Supabase__ServiceRoleKey` no navegador nem grave seu valor no Git.
 
-## Módulos
+## Validar alterações
 
-- Autenticação e perfil
-- Dashboard operacional
-- Quadros em Kanban, tabela e Gantt
-- Planejamento, responsáveis, clientes, ciclos e estimativas
-- Conversa da atividade com imagens privadas, edição, exclusão auditável e alertas
-- Checklists, colaboradores e apontamentos de horas
-- Administração de usuários, equipes, clientes e custo/hora
-- Automações por mudança de status
-- Relatórios exportáveis
-- Painel executivo de capacidade e custo
-- Meu trabalho com caixa de entrada, execução, espera e aceite
-- Handoff entre etapas com aceite, recusa, conclusão e solicitação de ajustes
-- Notificações individuais de atribuição, comentários e prazos
-- Gestão de capacidade semanal e riscos da equipe
-- Cronograma corporativo entre projetos, com caminho crítico e dependências
-- Contratos, aprovação de horas, valores históricos e geração de faturas
+```powershell
+dotnet test PulseBoardMigration.sln --filter "FullyQualifiedName!~LivePilotSmokeTests"
+```
+
+O [guia de operação](.codex/operacao.md) traz os testes HTTP, SQL e por módulo.
 
 ## Atualização do banco
 
@@ -90,16 +101,3 @@ Compare a versão instalada com as migrações necessárias à alteração de c�
 O esquema-base e os upgrades históricos ficam em `Database/`. Os deltas
 versionados do piloto ficam em `supabase/migrations/` e podem depender de
 definições específicas dos upgrades anteriores.
-
-O fluxo recomendado é:
-
-1. Criar ou atribuir uma tarefa.
-2. O executor aceita a atribuição em **Meu trabalho**.
-3. Dúvidas podem ser registradas em **Devolver com dúvida**; a ação volta para a
-   pessoa escolhida e o executor anterior continua acompanhando.
-4. Ao terminar sua parte, usa **Enviar para a próxima etapa**.
-5. O executor anterior passa a acompanhar em **Aguardando terceiros**.
-6. Um pré-requisito impede o aceite da atividade enquanto a tarefa necessária não
-   estiver concluída (por exemplo, “Publicar” depende de “Testar”).
-7. A última etapa pode exigir aceite do responsável principal.
-8. Apontamentos são aprovados em **Faturamento** antes de compor uma fatura.

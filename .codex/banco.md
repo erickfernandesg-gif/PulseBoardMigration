@@ -6,6 +6,7 @@
 - [Database/README.md](../Database/README.md) descreve a sequência do esquema base e dos upgrades históricos. `Database/pulseboard_schema.sql` estabelece o núcleo. Há scripts pontuais adicionais para compatibilidade, governança administrativa, faturamento e preferências, além de scripts de dados de teste.
 - `supabase/migrations/` contém os deltas versionados do piloto em ordem temporal. Vários alteram uma definição existente e checam sua versão esperada. Compare com o nível do ambiente antes de aplicar.
 - Para localizar a definição efetiva, busque o nome da tabela, função, política ou trigger nos dois diretórios. Considere a ordem dos scripts e procure substituições por `CREATE OR REPLACE` e por `pg_get_functiondef`. A configuração de um projeto conectado pode ter diferenças em relação ao checkout.
+- A [auditoria de regras e persistência](auditoria.md#onde-cada-regra-roda-hoje) cruza o código C# com as funções, os gatilhos e os agendamentos do Supabase hospedado.
 - A sequência histórica não lista todos os scripts avulsos usados pela aplicação. Ao preparar uma base nova, valide os contratos da área na base de teste. O arquivo avulso `protect_billed_contract_deletion.sql` tem uma expressão `USING` iniciada por `and` e precisa de revisão antes de uso.
 
 ## Domínios, RPCs e SQL
@@ -58,6 +59,13 @@ A migração `20261211172239_return_completed_handoff.sql` liga atribuições tr
 
 `20261211181340_apply_task_completion_plan.sql` cria `apply_task_completion_plan`: recebe a decisão produzida por `TaskCompletionRules` e valida autorização, versão, estado e coerência do destino e da cadeia sob bloqueio antes de gravar. A rotina antiga `respond_task_assignment` é preservada para clientes anteriores enquanto a aplicação nova não for publicada; portanto a decisão legada ainda existe no banco durante a transição. Aplicada no PulseBoard em 11/12/2026 como `20261211181559_apply_task_completion_plan`.
 
+`20261217214243_persist_task_handoff_and_test_plans.sql` é a migração local do repasse,
+da devolução com dúvida e da rodada de testes. `persist_task_handoff_plan` e
+`persist_task_test_return_plan` recebem os planos C#, verificam sessão,
+versão e coerência da cadeia sob bloqueio, e gravam as alterações juntas.
+A aplicação usa a sessão autenticada e o mesmo fluxo de automações de tarefas.
+As funções antigas ficam disponíveis para clientes anteriores.
+
 `20261211184231_return_test_result_to_sender.sql` altera `finish_task_test` para registrar OK ou correções e devolver a atividade aberta ao remetente, na coluna de origem, com histórico e cadeia preservados. A alteração do marcador, da atribuição, da tarefa e do resultado é transacional. Aplicada no PulseBoard em 11/12/2026 como `20261211184443_return_test_result_to_sender`.
 
 A migração `20261215115236_retire_internal_task_prerequisites.sql` foi aplicada no PulseBoard como versão remota `20261215115414`. Ela move os vínculos entre atividades do mesmo projeto para `private.retired_internal_task_dependencies`, com RLS e acesso revogado, e impede recriação por clientes antigos; não altera vínculos entre projetos. A operação usa bloqueio e transação para copiar e desativar os registros de forma consistente.
@@ -66,7 +74,7 @@ Pendente: `20261215122412_activity_support_sla.sql` adiciona revisão protegida 
 
 `20261215123841_sla_apply_alert_plan.sql` instala a RPC transacional restrita a `service_role`, presente no Supabase PulseBoard. Ela confere versão, prazo exato e revisão e insere o alerta com deduplicação. O prazo é um `timestamptz`, incluindo microssegundos. O C# decide o destinatário e o nível do alerta.
 
-Pendente: `20261215124431_sla_deadline_plan.sql` troca o cálculo do gatilho por gravação de prazo calculado em C#, com edição de tarefa e colaboradores em uma transação e `row_version`. Testada com rollback; ainda não aplicada.
+`20261215124431_sla_deadline_plan.sql` troca o cálculo do gatilho por gravação de prazo calculado em C#, com edição de tarefa e colaboradores em uma transação e `row_version`. O Supabase PulseBoard registra essa migração como `20261215125200_sla_deadline_plan`.
 
 ### Planos locais de recorrência, orçamento e operações
 

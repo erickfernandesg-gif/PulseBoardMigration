@@ -61,7 +61,7 @@ O menu Cronograma abre /Schedule/Calendar. As abas compartilhadas ligam Calendar
 
 A linha do tempo abre no mês atual em São Paulo e com projetos recolhidos. As escalas Semana e Mês exibem dias com larguras diferentes, Trimestre exibe semanas. Ajustar ao período escolhe escala e rola à primeira atividade filtrada sem mudar as datas consultadas.
 
-O fluxo de teste começa em Work/Handoff com sendForTesting e termina em Work/FinishTesting. WorkManagementService.Testing valida o resultado e a observação. Tanto o OK quanto as correções retornam a atividade aberta ao remetente e à coluna de origem; o resultado é registrado na conversa e no histórico. Correções exigem observação, enquanto o OK aceita observação opcional. A pessoa responsável pode executar as ações em Meu trabalho ou nos detalhes da demanda; no modal, o retorno é limitado a uma URL local.
+O fluxo de teste começa em `Work/Handoff` com `sendForTesting` e termina em `Work/FinishTesting`. `TaskHandoffRules` monta o repasse, a devolução com dúvida e o envio para teste. `TaskTestingRules` valida a rodada, monta o resultado e seleciona o retorno usando o histórico que `TaskCompletionRules` também usa. O banco confere sob bloqueio se versão, sessão, etapa e cadeia ainda correspondem ao plano. Tanto o OK quanto as correções retornam a atividade aberta ao remetente e à coluna de origem. O resultado é registrado na conversa e no histórico. Correções exigem observação. A pessoa responsável pode executar as ações em Meu trabalho ou nos detalhes da demanda. No modal, o redirecionamento é limitado a uma URL local.
 
 Em Boards/MoveTask, erros PostgREST são convertidos em mensagem legível. A falha de arrastar e soltar restaura o cartão e abre um diálogo acessível na tela.
 

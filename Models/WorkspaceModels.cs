@@ -34,9 +34,6 @@ public class Profile : BaseModel
     [Column("deactivated_by")]
     public Guid? DeactivatedBy { get; set; }
 
-    [Column("last_read_notifications_at")]
-    public DateTime? LastReadNotificationsAt { get; set; }
-
     [Column("created_at")]
     public DateTime CreatedAt { get; set; }
 }

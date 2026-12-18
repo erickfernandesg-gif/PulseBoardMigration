@@ -16,14 +16,20 @@ public static class TaskCompletionRules
         if (!current.FromUserId.HasValue || current.FromUserId == current.ToUserId)
             return new("finish", null, null, null, null);
 
-        var candidates = history.Where(x => x.TaskId == current.TaskId && x.ToUserId == current.FromUserId);
-        var parent = current.ReturnToAssignmentId.HasValue
-            ? candidates.FirstOrDefault(x => x.Id == current.ReturnToAssignmentId)
-            : candidates.Where(x => x.Status == "completed" && x.CreatedAt <= current.CreatedAt && x.Id != current.Id)
-                .OrderByDescending(x => x.CreatedAt).ThenByDescending(x => x.CompletedAt)
-                .ThenByDescending(x => x.Id.ToString(), StringComparer.Ordinal).FirstOrDefault();
+        var parent = FindReturnAssignment(current, history);
         if (parent == null)
             throw new InvalidOperationException("Não foi possível localizar a etapa anterior; transfira a atividade ao responsável adequado.");
         return new("return", current.FromUserId, parent.Id, parent.FromUserId, parent.ReturnToAssignmentId);
+    }
+
+    internal static TaskAssignment? FindReturnAssignment(TaskAssignment current, IEnumerable<TaskAssignment> history)
+    {
+        var candidates = history.Where(x => x.TaskId == current.TaskId && x.ToUserId == current.FromUserId
+            && x.Id != current.Id);
+        return current.ReturnToAssignmentId.HasValue
+            ? candidates.FirstOrDefault(x => x.Id == current.ReturnToAssignmentId)
+            : candidates.Where(x => x.Status == "completed" && x.CreatedAt <= current.CreatedAt)
+                .OrderByDescending(x => x.CreatedAt).ThenByDescending(x => x.CompletedAt)
+                .ThenByDescending(x => x.Id.ToString(), StringComparer.Ordinal).FirstOrDefault();
     }
 }

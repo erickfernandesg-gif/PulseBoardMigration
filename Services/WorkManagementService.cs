@@ -97,37 +97,16 @@ public partial class WorkManagementService
             .Set(x => x.UpdatedAt, DateTime.UtcNow).Update();
     }
 
-    public async Task HandoffAsync(
+    public Task HandoffAsync(
         Guid taskId,
         Guid toUserId,
         string stage,
         DateTime? dueDate,
         int estimatedMinutes,
         string? notes,
-        string? acceptanceCriteria,
-        bool requiresAcceptance,
-        Guid? acceptanceBy)
-    {
-        if (taskId == Guid.Empty || toUserId == Guid.Empty || string.IsNullOrWhiteSpace(stage))
-        {
-            throw new InvalidOperationException("Informe a etapa e o novo executor.");
-        }
-
-        var client = await _clientFactory.CreateForCurrentUserAsync();
-        var task = await client.From<PulseTask>().Where(x => x.Id == taskId).Single()
-            ?? throw new InvalidOperationException("Atividade não encontrada ou sem acesso.");
-        if (task.IsInTesting) throw new InvalidOperationException("Encerre a rodada pela ação de teste.");
-        await _clientFactory.RunTaskMutationAsync(client, "apply_task_handoff_plan", new
-        {
-            p_task_id = taskId, p_version = task.RowVersion,
-            p_to_user_id = toUserId,
-            p_stage = stage.Trim(),
-            p_due_date = dueDate,
-            p_estimated_minutes = Math.Max(0, estimatedMinutes),
-            p_notes = notes?.Trim(),
-            p_acceptance_criteria = acceptanceCriteria?.Trim()
-        });
-    }
+        string? acceptanceCriteria) =>
+        TransferTaskAsync(taskId, new(TaskHandoffKind.Handoff, toUserId, stage,
+            dueDate, estimatedMinutes, notes, acceptanceCriteria));
 
     public async Task RespondAssignmentAsync(Guid assignmentId, string action, string? note)
     {
@@ -141,8 +120,7 @@ public partial class WorkManagementService
             ?? throw new InvalidOperationException("Atribuição não encontrada ou sem acesso.");
         var task = await client.From<PulseTask>().Where(x => x.Id == assignment.TaskId).Single()
             ?? throw new InvalidOperationException("Atividade não encontrada ou sem acesso.");
-        var history = await client.From<TaskAssignment>().Where(x => x.TaskId == task.Id).Get();
-        var plan = TaskCompletionRules.Plan(assignment, task, history.Models);
+        var plan = TaskCompletionRules.Plan(assignment, task, await ReadAssignmentHistoryAsync(client, task.Id));
         await _clientFactory.RunTaskMutationAsync(client, "apply_task_completion_plan", new
         {
             p_assignment_id = assignmentId,
@@ -156,21 +134,8 @@ public partial class WorkManagementService
         });
     }
 
-    public async Task ReturnWithQuestionAsync(Guid taskId, Guid toUserId, string question)
-    {
-        if (taskId == Guid.Empty || toUserId == Guid.Empty || string.IsNullOrWhiteSpace(question))
-            throw new InvalidOperationException("Informe a pessoa e descreva a dúvida.");
-        if (question.Trim().Length > 5000)
-            throw new InvalidOperationException("A dúvida deve ter no máximo 5.000 caracteres.");
-
-        var client = await _clientFactory.CreateForCurrentUserAsync();
-        await _clientFactory.RunTaskMutationAsync(client, "return_task_with_question", new
-        {
-            p_task_id = taskId,
-            p_to_user_id = toUserId,
-            p_question = question.Trim()
-        });
-    }
+    public Task ReturnWithQuestionAsync(Guid taskId, Guid toUserId, string question) =>
+        TransferTaskAsync(taskId, new(TaskHandoffKind.Question, toUserId, null, null, 0, question, null));
 
     public async Task<ManagementViewModel?> GetManagementAsync(Guid userId, string? period,
         Guid? teamId, Guid? boardId, string? focus, DateTime? month = null, Guid? personId = null, int? week = null)

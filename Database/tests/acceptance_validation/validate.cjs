@@ -153,6 +153,12 @@ alter table public.tasks add column if not exists priority text default 'medium'
 create unique index if not exists acceptance_notifications_dedup_uq on public.notifications(deduplication_key);`);
 const automationMigration = path.join(__dirname, '../../../supabase/migrations/20261216102000_task_automation_plans.sql');
 await run(fs.readFileSync(automationMigration, 'utf8'));
+await run(fs.readFileSync(path.join(__dirname,
+    '../../../supabase/migrations/20261217214243_persist_task_handoff_and_test_plans.sql'), 'utf8'));
+const permissions = (await planInput(`select
+  has_function_privilege('anon','public.persist_task_handoff_plan(uuid,bigint,text,uuid,text,timestamptz,integer,text,text,uuid,text)','execute') as anon_handoff,
+  has_function_privilege('anon','public.persist_task_test_return_plan(uuid,uuid,bigint,text,text,text,text,text,text,uuid,text,uuid)','execute') as anon_return`)).rows[0];
+check(!permissions.anon_handoff && !permissions.anon_return,'planos de repasse e teste recusam chamadas anônimas');
 await run(`create trigger execute_task_automations before update of status,priority,assigned_to on public.tasks
   for each row execute function public.execute_task_automations();`);
 await planInput(`insert into public.automations values
@@ -195,21 +201,55 @@ await planInput("insert into public.tasks(id,board_id,assigned_to,created_by,sta
     [automationTask,P,A]);
 const autoState = async () => (await planInput(
     "select row_version,status,priority,assigned_to,custom_fields from public.tasks where id=$1",[automationTask])).rows[0];
+const openAssignment = async (task, recipient) => (await planInput(
+    `select id,return_to_assignment_id from public.task_assignments where task_id=$1
+      and to_user_id=$2 and status in ('pending','accepted') order by created_at desc,id desc limit 1`,
+    [task,recipient])).rows[0];
+const persistHandoff = 'select public.persist_task_handoff_plan($1,$2,$3,$4,$5,null,$6,$7,null,$8,$9)';
+const persistTestReturn = 'select public.persist_task_test_return_plan($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)';
+async function rejectsWorkflow(actor, sql, args, message) {
+    let error;
+    try {
+        await db.transaction(async tx => {
+            await tx.exec('set local role authenticated');
+            await tx.query("select set_config('request.jwt.claim.sub',$1,true)", [actor]);
+            await tx.query(sql,args);
+        });
+    } catch (caught) {
+        error = caught;
+    }
+    const messages = Array.isArray(message) ? message : [message];
+    check(messages.some(expected => error?.message.includes(expected)),
+        'persistência recusa plano inválido: ' + (error?.message ?? 'nenhum erro'));
+}
+const activeA = await openAssignment(automationTask,A);
 let beforeAuto = await autoState();
-await evalAutomation(A,'apply_task_handoff_plan',handoffSql,[automationTask,beforeAuto.row_version,B,'review']);
+await rejectsWorkflow(A,persistHandoff,[automationTask,beforeAuto.row_version,'handoff',B,'review',
+    0,null,null,null],'etapa anterior mudou');
+await evalAutomation(A,'persist_task_handoff_plan',persistHandoff,[automationTask,beforeAuto.row_version,
+    'handoff',B,'review',0,'Revisar',activeA.id,null]);
 beforeAuto = await autoState();
-await evalAutomation(B,'apply_task_test_start_plan',testStartSql,[automationTask,beforeAuto.row_version,C,'testing']);
+const activeB = await openAssignment(automationTask,B);
+await rejectsWorkflow(B,persistHandoff,[automationTask,beforeAuto.row_version-1,'test',C,'testing',
+    0,'Testar',activeB.id,'review'],'Atividade alterada');
+await evalAutomation(B,'persist_task_handoff_plan',persistHandoff,[automationTask,beforeAuto.row_version,
+    'test',C,'testing',0,'Testar',activeB.id,'review']);
 beforeAuto = await autoState();
 check(beforeAuto.priority==='high' && beforeAuto.assigned_to===C,'automação e início de teste gravam juntos');
-await evalAutomation(C,'apply_task_test_result_plan',testResultSql,[
+const testReturnPlan = [
     automationTask,beforeAuto.custom_fields.testing.assignment,beforeAuto.row_version,
-    'return','ajustar','Teste com correções necessárias.\najustar','rejected','question','changes_requested'
-]);
+    'return','ajustar','Teste com correções necessárias.\najustar','rejected','question','changes_requested',
+    B,'review',activeB.id
+];
+await rejectsWorkflow(B,persistTestReturn,testReturnPlan,'encerrar');
+await rejectsWorkflow(C,persistTestReturn,[...testReturnPlan.slice(0,11),activeA.id],'etapa anterior mudou');
+await evalAutomation(C,'persist_task_test_return_plan',persistTestReturn,testReturnPlan);
 const afterAuto = await autoState();
 check(afterAuto.status==='review' && afterAuto.assigned_to===B && !afterAuto.custom_fields.testing,
     'automação e devolução de teste preservam a etapa e o responsável');
 check((await planInput("select count(*)::int n from public.notifications where task_id=$1 and type='automation'",[automationTask]))
     .rows[0].n===1,'repasses e testes deduplicam avisos da mesma automação');
+await rejectsWorkflow(C,persistTestReturn,testReturnPlan,['Atividade alterada','Sem permissão para encerrar']);
 
 
 const completionSql = "select public.apply_task_completion_plan($1,$2,$3,$4,$5,$6,$7,$8)";
@@ -233,12 +273,34 @@ create policy automation_fixture_comment_insert on public.task_comments for inse
 create policy automation_fixture_comment_select on public.task_comments for select to authenticated
   using (user_id=auth.uid());
 grant select,insert on public.task_comments to authenticated;`);
-await evalAutomation(A,'return_task_with_question',"select public.return_task_with_question($1,$2,$3)",
-    [automationTask,B,'Pode conferir este ponto?']);
+const questionTask = await autoState();
+const currentA = await openAssignment(automationTask,A);
+await evalAutomation(A,'persist_task_handoff_plan',persistHandoff,
+    [automationTask,questionTask.row_version,'question',B,questionTask.status,0,'Pode conferir este ponto?',currentA.id,null]);
 check((await autoState()).assigned_to===B && (await planInput(
     "select count(*)::int n from public.task_comments where task_id=$1 and content=$2",
     [automationTask,'Pode conferir este ponto?'])).rows[0].n===1,
     'devolução com dúvida grava conversa, repasse e automação uma única vez');
+
+const approvalTask = '20000000-0000-0000-0000-000000000010';
+await setActor(A);
+await planInput("insert into public.tasks(id,board_id,assigned_to,created_by,status) values ($1,$2,$3,$3,'todo')",
+    [approvalTask,P,A]);
+const approvalParent = await openAssignment(approvalTask,A);
+const approvalVersion = (await planInput('select row_version from public.tasks where id=$1',[approvalTask])).rows[0].row_version;
+await planInput(persistHandoff,[approvalTask,approvalVersion,'test',C,'testing',0,'Confirme',approvalParent.id,'todo']);
+const approvalRound = (await planInput(
+    "select row_version,custom_fields->'testing'->>'assignment' as id from public.tasks where id=$1",[approvalTask])).rows[0];
+await setActor(C);
+await planInput(persistTestReturn,[approvalTask,approvalRound.id,approvalRound.row_version,'approve',null,
+    'Teste aprovado.','completed','comment','in_progress',A,'todo',approvalParent.id]);
+const approvalState = (await planInput(
+    'select assigned_to,status,workflow_state,custom_fields from public.tasks where id=$1',[approvalTask])).rows[0];
+check(approvalState.assigned_to===A && approvalState.status==='todo' && approvalState.workflow_state==='in_progress'
+    && !approvalState.custom_fields.testing && (await planInput(
+        "select count(*)::int n from public.task_comments where task_id=$1 and content='Teste aprovado.'",
+        [approvalTask])).rows[0].n===1,
+    'aprovação de teste retorna a atividade aberta e registra a conversa no novo contrato');
 
 await db.close();
 })().catch(e=>{console.error(e.message,e.cause||'');process.exitCode=1});

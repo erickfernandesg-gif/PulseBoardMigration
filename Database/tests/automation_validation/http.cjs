@@ -55,12 +55,17 @@ function createGateway(db, trace, control) {
             const token = request.headers['x-pulseboard-automation-token'];
             if (path === '/rest/v1/profiles' || path === '/rest/v1/boards') {
                 const table = path.split('/').at(-1);
-                const rows = (await db.query('select * from public.' + table + ' where id=$1', [table === 'profiles' ? owner : board])).rows;
+                const id = searchParams.get('id')?.slice(3) || (table === 'profiles' ? owner : board);
+                const rows = (await db.query('select * from public.' + table + ' where id=$1', [id])).rows;
                 return reply(200, request.headers.accept?.includes('vnd.pgrst.object') ? rows[0] : rows);
             }
             if (path === '/rest/v1/notification_preferences') return reply(200, []);
             if (path === '/rest/v1/tasks') {
                 const taskId = searchParams.get('id')?.slice(3);
+                if (control.workflow?.task.id === taskId && request.method === 'GET') {
+                    const row = control.workflow.task;
+                    return reply(200, request.headers.accept?.includes('vnd.pgrst.object') ? row : [row]);
+                }
                 if (request.method === 'PATCH') {
                     assert.equal(request.headers.authorization, 'Bearer ' + accessToken);
                     assert.equal(request.headers.apikey, 'sb_publishable_fixture');
@@ -90,6 +95,10 @@ function createGateway(db, trace, control) {
                 const rows = (await db.query('select * from public.tasks where id=$1',[taskId])).rows;
                 return reply(200, request.headers.accept?.includes('vnd.pgrst.object') ? rows[0] : rows);
             }
+            if (control.workflow && path === '/rest/v1/task_assignments') {
+                assert.equal(searchParams.get('task_id'), 'eq.' + control.workflow.task.id);
+                return reply(200, control.workflow.history);
+            }
             const name = path.split('/').at(-1);
             const body = await readRequest(request);
             if (name === 'stage_task_automation') {
@@ -109,6 +118,10 @@ function createGateway(db, trace, control) {
 
             assert.equal(request.headers.authorization, 'Bearer ' + accessToken);
             assert.match(token, /^[0-9a-f-]+$/);
+            if (control.workflow && ['persist_task_handoff_plan','persist_task_test_return_plan'].includes(name)) {
+                trace.push({ name, workflowPlan: body });
+                return reply(200, null);
+            }
             const [query, keys] = methods[name];
             const entry = { name };
             trace.push(entry);
@@ -228,6 +241,65 @@ async function verifyGridDateEdits(web, token, db, trace) {
     assert.ok(trace.slice(traceStart).every(entry => entry.name === 'patch_task_date'));
 }
 
+async function verifyWorkflowPlans(web, token, trace, control) {
+    const taskId = randomUUID();
+    const active = randomUUID();
+    const previous = randomUUID();
+    const day = '2026-12-17T15:00:00Z';
+    control.workflow = {
+        task: { id:taskId, board_id:board, title:'Teste de repasse', row_version:25,
+            status:'review', assigned_to:owner, estimated_minutes:40, custom_fields:{} },
+        history: [{ id:active, task_id:taskId, to_user_id:owner, status:'accepted', created_at:day }]
+    };
+    const handoff = await web.post('/Work/Handoff', {
+        taskId, toUserId:assignee, stage:'testing', estimatedMinutes:20, notes:'Orientação'
+    }, token);
+    assert.equal(handoff.status,200, handoff.ok ? '' : await handoff.text());
+    assert.equal(trace.at(-1).name,'persist_task_handoff_plan');
+    assert.equal(trace.at(-1).workflowPlan.p_previous_assignment,active);
+    assert.equal(trace.at(-1).workflowPlan.p_operation,'handoff');
+    assert.equal(trace.at(-1).workflowPlan.p_estimated_minutes,20);
+
+    const test = await web.post('/Work/Handoff', {
+        taskId, toUserId:assignee, stage:'testing', sendForTesting:'true',
+        notes:'Testar fluxo', acceptanceCriteria:'Verificar retorno'
+    }, token);
+    assert.equal(test.status,200,test.ok ? '' : await test.text());
+    assert.equal(trace.at(-1).workflowPlan.p_operation,'test');
+    assert.equal(trace.at(-1).workflowPlan.p_test_origin_stage,'review');
+    assert.equal(trace.at(-1).workflowPlan.p_notes,'Testar fluxo\n\nVerificar retorno');
+
+    const question = await web.post('/Work/ReturnWithQuestion', {taskId,toUserId:assignee,question:'Pode conferir?'},token);
+    assert.equal(question.status,200,question.ok ? '' : await question.text());
+    assert.equal(trace.at(-1).workflowPlan.p_operation,'question');
+    assert.equal(trace.at(-1).workflowPlan.p_stage,'review');
+    assert.equal(trace.at(-1).workflowPlan.p_notes,'Pode conferir?');
+
+    control.workflow.task.custom_fields = { testing:{assignment:active,development:'review'} };
+    control.workflow.task.status = 'testing';
+    control.workflow.history[0].from_user_id = assignee;
+    control.workflow.history[0].return_to_assignment_id = previous;
+    control.workflow.history.push({ id:previous, task_id:taskId, to_user_id:assignee,
+        status:'completed', created_at:'2026-12-17T14:00:00Z' });
+    const invalidTraceLength = trace.length;
+    const invalid = await web.post('/Work/FinishTesting', {taskId,assignmentId:active,result:'return'},token);
+    assert.equal(invalid.status,302);
+    assert.equal(trace.length,invalidTraceLength);
+
+    const result = await web.post('/Work/FinishTesting', {
+        taskId, assignmentId:active, result:'return', note:'Ajustar total',returnUrl:'/Boards/Details/'+board
+    }, token);
+    assert.equal(result.status,302);
+    assert.equal(result.headers.get('location'),'/Boards/Details/'+board);
+    const { name, workflowPlan } = trace.at(-1);
+    assert.equal(name,'persist_task_test_return_plan');
+    assert.equal(workflowPlan.p_previous_assignment,previous);
+    assert.equal(workflowPlan.p_return_to,assignee);
+    assert.equal(workflowPlan.p_origin_stage,'review');
+    assert.equal(workflowPlan.p_workflow_state,'changes_requested');
+    assert.equal(workflowPlan.p_message,'Teste com correções necessárias.\nAjustar total');
+}
+
 async function main() {
     const db = await fixture.createFixture();
     const trace = [];
@@ -287,9 +359,11 @@ async function main() {
         assert.deepEqual(trace.slice(traceStart).filter(entry => entry.name === 'move_task_atomic')
             .map(entry => entry.code ?? null), ['PBA01','PBA02','PBA01',null]);
         await verifyGridDateEdits(web, token, db, trace);
+        await verifyWorkflowPlans(web, token, trace, control);
         console.log('PASS nova avaliação após conflito de regra, com um único resultado gravado');
         console.log('PASS Kanban, ação em massa, edição da tarefa e grade com login, antiforgery, plano em C# e gravação transacional');
         console.log('PASS edição de datas sem nova RPC, com sessão, RLS, antiforgery, versão, fuso e validação do intervalo');
+        console.log('PASS rotas MVC de repasse, dúvida, início e resultado de teste enviam os planos calculados em C#');
     } catch (error) {
         console.error(state?.logs());
         throw error;

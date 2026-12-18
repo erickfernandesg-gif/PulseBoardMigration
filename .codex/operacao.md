@@ -3,7 +3,7 @@
 ## Desenvolvimento
 
 - O projeto web e os testes têm alvo `net7.0`. O Dockerfile usa SDK e runtime 7.0. Use um SDK compatível e runtime ASP.NET Core 7 para execução local. O SDK pode sinalizar que o alvo saiu de suporte.
-- O [README](../README.md) apresenta os nomes de configuração do Supabase. Use User Secrets ou variáveis `Supabase__Url`, `Supabase__AnonKey` e `Supabase__ServiceRoleKey`. Configure o Supabase de teste com os contratos documentados em [banco de dados](banco.md).
+- O [README](../README.md) mostra a configuração do Supabase em `appsettings.Local.json`. Mantenha o arquivo junto à aplicação nos ambientes que usam configuração em JSON. O arquivo fica fora do Git, do contexto Docker e do pacote de publicação. O arquivo sobrepõe User Secrets. As variáveis `Supabase__Url`, `Supabase__AnonKey` e `Supabase__ServiceRoleKey` e os argumentos de linha de comando têm prioridade. Configure o Supabase de teste com os contratos documentados em [banco de dados](banco.md).
 - Restaure com `dotnet restore PulseBoardMigration.sln` e execute com `dotnet run --project PulseBoardMigration.csproj`. Endereço e ambiente local podem ser selecionados em `Properties/launchSettings.json`. Use `GET /health` para verificar o processo web.
 - O Git ignora `supabase/.temp/cli-latest`, cache local da consulta de versão do Supabase CLI.
 - O Cronograma carrega o DHTMLX Gantt Community 10.1.0 de `wwwroot/lib/dhtmlx-gantt/`, junto da licença MIT. Para atualizar, use o pacote versionado `dhtmlx-gantt` do npm como fonte e copie `codebase/dhtmlxgantt.js`, `codebase/dhtmlxgantt.css` e `LICENSE.md`. O JS distribuído omite a referência ao mapa de origem. A aplicação continua sem etapa de build Node.js.
@@ -20,6 +20,7 @@
 | Fluxo HTTP de aceite e teste | `PulseBoardMigration.Tests/AcceptanceLiveUiTests.cs` usa `PULSEBOARD_RUN_ACCEPTANCE_LIVE=1` e `PULSEBOARD_TEST_URL` (padrão `http://127.0.0.1:5219`). Cria usuários e projeto temporários e remove seus IDs ao final. Exige chave de serviço válida; não executa na suíte padrão. |
 | Fluxo SQL transacional | `Database/tests/acceptance_live_rollback.sql` testa RLS e aprovação/devolução com registros descartáveis em uma transação que termina em rollback. Usa perfis ativos existentes apenas para assumir identidades durante a transação; não registra dados ao concluir. |
 | Retorno de repasses | `Database/tests/handoff_return_live_rollback.sql` exercita dois repasses, retorno aberto aos executores anteriores e conclusão final, com rollback. Execute também a regressão de teste para confirmar que a aprovação da rodada permanece independente. |
+| Persistência de repasse e testes em C# | Em PostgreSQL descartável, execute `node Database/tests/acceptance_validation/validate.cjs` para testar a migração `20261217214243_persist_task_handoff_and_test_plans.sql`, incluindo versão, vínculo de retorno, executor e automação. Com a aplicação compilada em Release, `node Database/tests/automation_validation/http.cjs` verifica os planos enviados pelas ações MVC com sessão e antiforgery. |
 | Plano de conclusão | `TaskCompletionRulesTests.cs` testa a decisão C#. `Database/tests/handoff_plan_live_rollback.sql` valida a execução transacional do plano, inclusive versão antiga e cadeia de retornos, com rollback. A regressão local em `acceptance_validation` também cobre planos adulterados. |
 | Regressão de banco | `Database/tests/pilot_regression.sql` é um teste histórico que pressupõe aceite e aprovação de entrega. Precisa ser adaptado antes de ser usado com a migração de remoção desses fluxos. |
 | Edição de datas | Compile em Release e execute `node Database/tests/automation_validation/http.cjs` com o PostgreSQL descartável abaixo. A rota autenticada valida início, fim e limpeza da data, antiforgery, intervalo, tarefa arquivada, tentativa fora do escopo e versão antiga. |
@@ -27,6 +28,8 @@
 | Interface | Use a tela e o papel reais do fluxo alterado. Em ações AJAX, verifique payload, antiforgery, resposta e estado exibido. Em permissões, verifique um acesso permitido e um acesso negado por escopo. |
 
 ## Render
+
+Antes de integrar uma versão de aplicação, compare seus contratos com o esquema do destino. Os casos verificados em 17/12/2026, incluindo funções ausentes para gravação de datas, repasse, testes e faturamento, estão na [auditoria técnica](auditoria.md).
 
 Em novos ambientes, aplique `20261217204340_boards_catalog_visibility.sql` antes de publicar a versão que usa a lista ampliada de projetos. A migração já está instalada no Supabase PulseBoard sob a versão `20261217204839_boards_catalog_visibility`. Após publicar a aplicação correspondente, valide em `/Boards` um usuário sem vínculo com um projeto ativo e outro arquivado. Ambos devem aparecer. Confira que o detalhe de um projeto fora do escopo continua sujeito às permissões existentes.
 
@@ -71,6 +74,14 @@ O cron `pulseboard-operational-alerts` também gera alertas de orçamento e perm
 
 ## Recorrências, orçamento e planos transacionais
 
+Em 18/12/2026, os contratos de repasse e teste foram verificados no Supabase
+com transações revertidas. A validação cobriu RLS, repasses encadeados,
+conclusão, início de teste e retorno após aprovação pelas novas RPCs. As
+permissões das 16 funções adicionadas também foram conferidas. Faturamento,
+lembretes, recorrências, orçamento e automações continuam com validação funcional
+hospedada pendente. Os crons de SLA, recorrências e alertas operacionais estavam
+ativos, e suas últimas execuções registradas constavam como concluídas.
+
 As migrações locais `20261215141000` a `20261215150000` devem ser aplicadas em teste antes de verificar a versão atualizada. Mantenha o cron até validar os executores no servidor próprio e confirmar os resultados com dados descartáveis. O cron operacional ainda contém os lembretes e os alertas de orçamento.
 
 - `RecurringTasks__RunInProcess=true` habilita a geração de recorrências a cada 15 minutos. O avanço das cadências e a gravação das datas legadas usam UTC. O fuso cadastrado na regra identifica o dia civil da tarefa.
@@ -96,8 +107,12 @@ No ambiente local, o PulseBoard compilado passou pelos fluxos autenticados de Ka
 
 Na organização Supabase consultada, o projeto PulseBoard estava ativo e sem branches de teste. A validação no Supabase hospedado aguarda a definição de um projeto separado. O cron operacional, o de recorrências e o de SLA estavam ativos na consulta de leitura.
 
-Para testar o cadastro com classificação Projeto, aplique 20261216110000_create_task_project.sql na base de teste antes de executar esta versão. Confira criação, edição, remoção da classificação, preservação dos campos personalizados e SLA de Suporte. A migração permanece local.
+Para testar o cadastro com classificação Projeto em um novo ambiente, aplique `20261216110000_create_task_project.sql` antes de executar esta versão. Confira criação, edição, remoção da classificação, preservação dos campos personalizados e SLA de Suporte. No Supabase PulseBoard a migração foi instalada como `20261217215939_create_task_project`.
 
-Em 16/12/2026, a criação transacional com Projeto Suporte e a rejeição de valor inválido passaram em PostgreSQL descartável. A edição com Projeto Suporte e preservação dos outros campos personalizados passou no teste HTTP autenticado local. A aplicação da migração e a validação em Supabase de teste hospedado aguardam um destino separado identificado.
+Em 16/12/2026, a criação transacional com Projeto Suporte e a rejeição de valor inválido passaram em PostgreSQL descartável. A edição com Projeto Suporte e preservação dos outros campos personalizados passou no teste HTTP autenticado local. Em 17/12/2026, a RPC hospedada salvou a classificação Mensal com papel `authenticated` em um teste transacional revertido.
+
+Em 18/12/2026, a criação com a classificação Mensal passou pela interface local autenticada em Projetos → Projeto Teste → Nova demanda. A tarefa permaneceu no quadro após recarregar e a classificação foi confirmada no Supabase PulseBoard. Na verificação para a implantação, a credencial de serviço configurada localmente recebeu HTTP 401 em `sla_worker_probe`. A migração das operações compartilhadas ficou pendente, e o cron SQL de SLA seguia ativo.
+
+A credencial local foi substituída por uma chave dedicada do projeto PulseBoard no `appsettings.Local.json`. O `SupabaseClientFactory` carregou a configuração local e recebeu `true` de `sla_worker_probe`. A verificação de publicação confirmou que o arquivo de credenciais fica fora do pacote. A chave foi validada para o ambiente local.
 
 Na transição das operações compartilhadas, pare a versão anterior, aplique `20261216123000_workspace_persistence.sql` e inicie a compilação correspondente. Faça essa sequência primeiro em uma base de teste e mantenha um ponto de restauração do banco e da aplicação para a janela de implantação. Até aplicar a migração, mantenha `WorkspaceOperations:Enabled` desligado (padrão). Nesse modo, a aplicação usa a sessão do usuário e as assinaturas anteriores. Após aplicar a migração no ambiente de destino e validar que a `Supabase:ServiceRoleKey` pertence ao mesmo projeto de `Supabase:Url`, inicie a aplicação com `WorkspaceOperations__Enabled=true`.

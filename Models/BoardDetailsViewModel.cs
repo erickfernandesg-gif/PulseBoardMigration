@@ -23,8 +23,6 @@ public class BoardDetailsViewModel
     public List<PulseTask> ExternalDependencyTasks { get; set; } = new();
     public List<Board> ExternalDependencyBoards { get; set; } = new();
     public List<TaskFile> Files { get; set; } = new();
-    public List<TaskApprovalStep> ApprovalSteps { get; set; } = new();
-    public List<ApprovalDelegation> ApprovalDelegations { get; set; } = new();
     public List<TaskTemplate> TaskTemplates { get; set; } = new();
     public bool SharedWorkspaceEnabled { get; init; }
     public bool CanOperateTasks => SharedWorkspaceEnabled && Profile(CurrentUserId)?.IsActive == true;
@@ -91,9 +89,4 @@ public class BoardDetailsViewModel
 
     public Board? DependencyBoard(Guid id) =>
         id == Board.Id ? Board : ExternalDependencyBoards.FirstOrDefault(board => board.Id == id);
-
-    public bool CanDecide(TaskApprovalStep step) =>
-        CanManageBoard || step.ApproverId == CurrentUserId || ApprovalDelegations.Any(delegation =>
-            delegation.DelegatorId == step.ApproverId && delegation.SubstituteId == CurrentUserId && delegation.IsActive &&
-            DateTime.Today >= delegation.StartsOn.Date && DateTime.Today <= delegation.EndsOn.Date);
 }

@@ -16,33 +16,6 @@ public class TaskFieldHistory : BaseModel
     [Column("created_at")] public DateTime CreatedAt { get; set; }
 }
 
-[Table("task_approval_steps")]
-public class TaskApprovalStep : BaseModel
-{
-    [PrimaryKey("id", false)] public Guid Id { get; set; }
-    [Column("task_id")] public Guid TaskId { get; set; }
-    [Column("sequence")] public int Sequence { get; set; }
-    [Column("approver_id")] public Guid ApproverId { get; set; }
-    [Column("status")] public string Status { get; set; } = "waiting";
-    [Column("decision_by")] public Guid? DecisionBy { get; set; }
-    [Column("decision_note")] public string? DecisionNote { get; set; }
-    [Column("decided_at")] public DateTime? DecidedAt { get; set; }
-    [Column("created_at")] public DateTime CreatedAt { get; set; }
-}
-
-[Table("approval_delegations")]
-public class ApprovalDelegation : BaseModel
-{
-    [PrimaryKey("id", false)] public Guid Id { get; set; }
-    [Column("delegator_id")] public Guid DelegatorId { get; set; }
-    [Column("substitute_id")] public Guid SubstituteId { get; set; }
-    [Column("starts_on")] public DateTime StartsOn { get; set; }
-    [Column("ends_on")] public DateTime EndsOn { get; set; }
-    [Column("is_active")] public bool IsActive { get; set; } = true;
-    [Column("created_by")] public Guid CreatedBy { get; set; }
-    [Column("created_at")] public DateTime CreatedAt { get; set; }
-}
-
 [Table("task_field_mirrors")]
 public class TaskFieldMirror : BaseModel
 {
@@ -62,8 +35,6 @@ public class BoardOperationsViewModel
     public List<PulseTask> Tasks { get; set; } = new();
     public List<Profile> Profiles { get; set; } = new();
     public List<AutomationRule> Automations { get; set; } = new();
-    public List<TaskApprovalStep> ApprovalSteps { get; set; } = new();
-    public List<ApprovalDelegation> Delegations { get; set; } = new();
     public List<TaskFieldMirror> Mirrors { get; set; } = new();
     public List<TaskDependency> CrossDependencies { get; set; } = new();
     public List<TaskFieldHistory> FieldHistory { get; set; } = new();

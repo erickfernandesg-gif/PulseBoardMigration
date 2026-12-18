@@ -1,5 +1,28 @@
 # Banco de dados do PulseBoard
 
+Em 18/12/2026, o Supabase PulseBoard recebeu as migrações abaixo. A validação
+funcional autenticada ainda deve ser realizada.
+
+Em 18/12/2026, passaram no Supabase os testes transacionais com rollback de
+RLS, repasses encadeados, conclusão e rodada de testes. Um teste adicional
+executou `persist_task_handoff_plan` e `persist_task_test_return_plan` com
+perfis autenticados e confirmou o retorno após aprovação. As 16 funções dos
+contratos instalados tiveram as permissões conferidas. Faturamento, lembretes,
+recorrências, orçamento e automações ainda exigem testes funcionais próprios.
+
+- `20261218013828_due_reminder_plans`
+- `20261218013832_recurring_task_plans`
+- `20261218013835_budget_alert_plans`
+- `20261218013838_task_test_result_plan`
+- `20261218013842_grid_date_plan`
+- `20261218013845_invoice_status_plan`
+- `20261218013848_invoice_draft_plan`
+- `20261218013852_persist_task_handoff_and_test_plans`
+- `20261218013907_task_automation_plans`
+
+As migrações `sla_csharp_cutover` e `workspace_persistence` exigem transição
+coordenada com o executor e a aplicação em uso. O cron de SLA segue ativo.
+
 O projeto Supabase `cvusdlvkgltvwmqyadeg` já recebeu estas migrações. Os arquivos permanecem no repositório para auditoria e recuperação.
 
 Em 24/09/2026, a política `boards_read` do projeto ativo recebeu um ajuste pontual:
@@ -89,8 +112,15 @@ As migrações locais `20261215141000_recurring_task_plans.sql`, `20261215142000
 
 A migração local `20261216102000_task_automation_plans.sql` acrescenta a preparação de planos de automação no esquema privado e a aplicação transacional. Mantenha a configuração desligada até aplicar e validar em ambiente de teste. Os comandos e os casos de regressão estão no [guia de operação](../.codex/operacao.md#automações-de-tarefa-em-c).
 
-A migração local supabase/migrations/20261216110000_create_task_project.sql adiciona a criação transacional com a classificação Projeto. Instale-a na base de teste antes de validar a criação de tarefas com Projeto preenchido. Subtarefas e outras criações sem essa classificação usam `create_task_atomic`.
+A migração `supabase/migrations/20261216110000_create_task_project.sql` adiciona a criação transacional com a classificação Projeto. No Supabase PulseBoard, foi registrada em 17/12/2026 como `20261217215939_create_task_project`. A criação com classificação Mensal foi validada sob o papel `authenticated` e revertida. Subtarefas e outras criações sem classificação usam `create_task_atomic` no modo padrão.
 
 Para a autorização compartilhada em C#, valide `supabase/migrations/20261216123000_workspace_persistence.sql` em uma base de teste e implante a aplicação correspondente na mesma janela de mudança. A migração remove as assinaturas e políticas de exclusão substituídas, portanto a versão anterior da aplicação deve estar parada quando for aplicada. Use `Supabase:ServiceRoleKey` exclusivamente no servidor. Ative `WorkspaceOperations__Enabled=true` após validar a migração e a chave do ambiente de destino. Valide os bloqueios de horas e dependências e confira que `anon` e `authenticated` não têm execução nas novas assinaturas. Scripts históricos que chamam as assinaturas antigas referem-se ao esquema anterior.
 
 A migração `supabase/migrations/20261217204340_boards_catalog_visibility.sql` foi aplicada ao PulseBoard em 17/12/2026 e registrada como `20261217204839_boards_catalog_visibility`. A validação no Supabase confirmou o retorno dos cinco projetos para um perfil comum ativo e preservou as políticas de `boards`. A lista em `/Boards` depende da publicação da aplicação correspondente.
+
+A migração local `supabase/migrations/20261217214243_persist_task_handoff_and_test_plans.sql`
+instala a gravação dos planos C# de repasse, devolução com dúvida e rodada de testes.
+Ela depende do esquema de repasses e testes instalado pelas migrações de 11/12 e
+pode coexistir com os endpoints anteriores. A versão atual usa os novos contratos
+para esses fluxos. Valide as duas rotinas locais descritas no [guia de operação](../.codex/operacao.md)
+antes de aplicar a migração ou publicar a versão correspondente.

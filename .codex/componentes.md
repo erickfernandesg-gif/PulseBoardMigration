@@ -2,26 +2,28 @@
 
 ## Controllers
 
-A rota convencional é `/{controller}/{action}/{id?}`. `Dashboard/Index` é o destino padrão e redireciona conforme o papel autenticado. As ações de escrita usam POST com antiforgery global. Formulários podem redirecionar com `TempData`; ações usadas por JavaScript podem devolver JSON. Confira o contrato de cada action antes de editar seus consumidores.
+A rota convencional é `/{controller}/{action}/{id?}`. `Dashboard/Index` é o destino padrão e encaminha os perfis autenticados a `Activities/Index`. Os formulários de escrita usam POST com antiforgery global. Formulários podem redirecionar com `TempData` e ações usadas por JavaScript podem devolver JSON.
 
 | Controller em `Controllers/` | Acesso | Ações e responsabilidade | Serviço e tela |
 |---|---|---|---|
+| `ActivitiesController.cs` | Sessão | `Index` monta a grade por competência. `Save` cria atividades e edita células, incluindo início, fim e SLA. | `ActivityGrid`, `BoardService`, `Views/Activities/` e `wwwroot/js/activity-grid.js` |
 | `AdminController.cs` | `AdminOnly` | `Index` abre organização. `SaveTeam`/`DeleteTeam`, `SaveClient`/`DeleteClient` gerem equipes e clientes. `CreateUser`, `UpdateUser`, `DeleteUser`, `ReactivateUser` cadastram, editam, desativam e reativam pessoas. | `WorkspaceService`, `Views/Admin/` |
 | `AuthController.cs` | Anônimo | `Login` valida credenciais e cria cookie, `Logout` encerra a sessão, `ForgotPassword` dispara recuperação, `ResetPassword` usa o token de recuperação e `AccessDenied` exibe acesso negado. | `AuthService`, `Views/Auth/` |
 | `AutomationsController.cs` | Sessão e gestão do quadro indicado | `Index` abre editor por `boardId`, `Save`, `Toggle`, `Delete` gerem regras daquele projeto. | `WorkspaceService` + `BoardOperationsService`, `Views/Automations/` |
 | `BillingController.cs` | `FinanceAccess` | `Index` abre o período. `SaveContract`/`DeleteContract` gerem contratos. `ReviewLog`, `DeletePendingLog`, `ReopenLog` e `ReverseInvoiceAndDeleteLog` tratam horas. `GenerateInvoice`, `UpdateInvoice` e `DeleteCancelledInvoice` tratam faturas. `CleanDemoScenario` usa a rotina SQL específica de limpeza de demonstração. | `BillingService`, `Views/Billing/` |
 | `BoardOperationsController.cs` | Sessão, com escopo de gestão por operação | `Index`, `SaveColumns`, `Bulk` operam colunas e tarefas em massa. `AddMirror`/`DeleteMirror`, `AddCrossDependency`/`DeleteCrossDependency` mantêm espelhos e vínculos externos. `Import`, `PreviewImport`, `CommitImport` fazem importação CSV/XLSX com prévia e mapeamento. | `BoardOperationsService`, `Views/BoardOperations/` |
-| `BoardsController.cs` | Sessão e acesso aos dados/ações do quadro ou tarefa | `Index`, `Create`, `Details`, `UpdateBoard`, `DeleteBoard`, `RestoreBoard`, `PermanentlyDeleteBoard` listam e mantêm projetos. `CreateTask`, `CreateSubtask`, `UpdateTask`, `MoveTask`, `UpdateTaskSchedule`, `DeleteTask`, `RestoreTask`, `PermanentlyDeleteTask`, `ArchiveAndPermanentlyDeleteTask` mantêm tarefas. `DecideApproval` decide etapa. `AddComment`, `UpdateComment`, `DeleteComment`, `CommentAttachment`, `AddTaskFile`, `TaskFile` tratam conversa e arquivos. `AddTimeLog`, `AddChecklistItem`, `ToggleChecklistItem`, `DeleteChecklistItem` tratam horas e checklist. | `BoardService`, `Views/Boards/` e modais compartilhados |
+| `BoardsController.cs` | Sessão e acesso aos dados/ações do quadro ou tarefa | `Index`, `Create`, `Details`, `UpdateBoard`, `DeleteBoard`, `RestoreBoard`, `PermanentlyDeleteBoard` listam e mantêm projetos. `CreateTask`, `CreateSubtask`, `UpdateTask`, `MoveTask`, `UpdateTaskSchedule`, `DeleteTask`, `RestoreTask`, `PermanentlyDeleteTask`, `ArchiveAndPermanentlyDeleteTask` mantêm tarefas. `AddComment`, `UpdateComment`, `DeleteComment`, `CommentAttachment`, `AddTaskFile`, `TaskFile` tratam conversa e arquivos. `AddTimeLog`, `AddChecklistItem`, `ToggleChecklistItem`, `DeleteChecklistItem` tratam horas e checklist. | `BoardService`, `Views/Boards/` e modais compartilhados |
 | `DashboardController.cs` | Sessão | `Index` direciona todos os perfis a Activities/Index. | Redirecionamento |
 | `ExecutiveController.cs` | `ManagerOrAdmin` | `Index` agrega desempenho, carga, custo e margem por intervalo de meses. | `ReportingService`, `Views/Executive/` |
-| `HomeController.cs` | Sem política explícita | `Index` redireciona para a entrada por papel, `Privacy` exibe privacidade e `Error` é usado pelo middleware fora de desenvolvimento. | `Views/Home/`, `Views/Shared/Error.cshtml` |
+| `HomeController.cs` | Sem política explícita | `Index` encaminha à rota padrão e `Error` é usado pelo middleware fora de desenvolvimento. | `Views/Shared/Error.cshtml` |
 | `ManagementController.cs` | `ManagerOrAdmin` | `Index` mostra a ocupação mensal por pessoa e o detalhe por semana ou dia. O parâmetro period abre a visão operacional semanal. `Person` abre as tarefas atribuídas à pessoa nos projetos autorizados. `SaveCapacity` salva horas semanais por pessoa. | `WorkManagementService`, `Views/Management/` |
 | `NotificationsController.cs` | Sessão | `List` fornece alertas e contagem em JSON, `MarkRead` marca um ou todos como lidos, `Stream` envia mudanças na contagem por SSE. | `WorkManagementService`, topo compartilhado |
 | `PlanningController.cs` | `ManagerOrAdmin` | `Index` filtra planejamento por equipe, projeto e período. `AddHoliday`/`DeleteHoliday`, `AddAbsence`/`CancelAbsence` mantêm calendário. `CaptureBaseline` salva referência. `AddDependency`/`DeleteDependency` mantêm vínculos de portfólio. `SaveTemplate`/`ToggleTemplate` e `SaveRecurring`/`UpdateRecurring`/`ToggleRecurring` mantêm modelos e recorrências. | `EnterpriseService`, `Views/Planning/` |
 | `ReportsController.cs` | `ManagerOrAdmin` | `Index` filtra indicadores por mês, equipe e pessoa. `Export` gera XLSX via ClosedXML. | `ReportingService`, `Views/Reports/` |
-| `ScheduleController.cs` | `ManagerOrAdmin` | `Index` mostra cronograma corporativo por intervalo. | `WorkManagementService`, `Views/Schedule/` |
+| `ScheduleController.cs` | `ManagerOrAdmin` | `Index` mostra a linha do tempo corporativa. `Calendar` mostra o calendário mensal por equipe e pessoa. | `WorkManagementService`, `Views/Schedule/` |
 | `SearchController.cs` | Sessão | `Index` devolve resultados JSON de tarefas, comentários e arquivos, a partir de dois caracteres. | `EnterpriseService.SearchAsync`, topo compartilhado |
 | `SettingsController.cs` | Sessão | `Index` mostra perfil, `UpdateProfile` salva nome, `UpdateNotifications` altera preferências e `ChangePassword` valida e troca senha. | `WorkspaceService`, `WorkManagementService`, `AuthService`, `Views/Settings/` |
+| `SlaJobsController.cs` | Token de configuração | `POST /internal/jobs/sla` executa notificações de SLA. A autenticação usa o token dedicado da chamada. | `SlaAlertRunner` e `SupabaseSlaAlertStore` |
 | `WorkController.cs` | Sessão | `Index` monta Meu trabalho. `Handoff` repassa etapa, `Respond` conclui atribuição, `ReturnWithQuestion` devolve com dúvida e `FinishTesting` encerra a rodada. `DeleteDependency` remove vínculos de tarefa existentes; o cadastro pelo modal foi retirado. | `WorkManagementService`, `Views/Work/` e modal da tarefa |
 
 ## Serviços
@@ -32,7 +34,7 @@ A rota convencional é `/{controller}/{action}/{id?}`. `Dashboard/Index` é o de
 | `AuthService.cs` | Login Supabase, validação de perfil ativo, logout, solicitação de recuperação, redefinição e troca de senha. |
 | `BoardService.cs` | CRUD e detalhes de quadro, tarefas e subtarefas, movimentação e reagendamento, arquivamento/restauração, histórico, conversa, anexos, arquivos, checklist e apontamentos. A lista em `Views/Boards/Index.cshtml` usa `BoardListItem` com o resumo de `list_board_summaries` e o quadro completo quando já acessível pela consulta habitual. Orquestra RPCs atômicas e armazenamento privado. |
 | `BoardOperationsService.cs` | Escopo de gestão, colunas e WIP, ações em massa, espelhos, dependências entre projetos e importação. |
-| `WorkspaceService.cs` | Perfil, organização, equipes, clientes, usuários e taxas. Mantém o editor de automação por projeto. Tem métodos de notificação, enquanto os endpoints da central atual chamam `WorkManagementService`. |
+| `WorkspaceService.cs` | Perfil, organização, equipes, clientes, usuários e taxas. Mantém o editor de automação por projeto. |
 | `WorkManagementService.cs` | Monta Meu trabalho, preferências/notificações e chama RPCs de atribuição e revisão. Calcula carga e riscos no Painel de gestão, delimita o acesso ao detalhe por pessoa e monta o cronograma. Persiste capacidade e dependências de tarefa. |
 | `EnterpriseService.cs` | Agrega visão de planejamento, capacidade, prazos e custos. Mantém calendário, baselines, dependências de portfólio, modelos e recorrências. Chama `search_workspace`. |
 | `BillingService.cs` | Agrega contratos, horas e faturas. Orquestra revisão, geração, transição, reabertura, estorno e limpezas específicas pelas RPCs financeiras. |
@@ -52,7 +54,7 @@ Entidades `BaseModel` mapeiam contratos PostgREST por atributos `[Table]`, `[Col
 | `ErrorViewModel.cs` | `ErrorViewModel`, carrega o identificador da requisição na tela de erro. |
 | `WorkspaceModels.cs` | `Profile` → `profiles`, `Team` → `teams`, `UserRate` → `user_rates`, `ClientAccount` → `clients`, `TimeLog` → `time_logs`, `TaskCollaborator` → `task_collaborators`, `TaskComment` → `task_comments`, `TaskCommentAttachment` → `task_comment_attachments`, `TaskChecklist` → `task_checklists`, `AutomationRule` → `automations`. `CommentImageUpload`, `CommentAttachmentContent` e `TaskCommentSubmissionResult` transportam bytes/metadados ou resultado da gravação. |
 | `WorkManagementModels.cs` | `UserNotification` → `notifications`, `TaskAssignment` → `task_assignments`, `TaskFollower` → `task_followers`, `TaskDependency` → `task_dependencies`, `WorkSchedule` → `work_schedules`, `ClientContract` → `client_contracts`, `BillingInvoice` → `billing_invoices`, `BillingInvoiceItem` → `billing_invoice_items`, `CompanyHoliday` → `company_holidays`, `UserAbsence` → `user_absences`, `ProjectBaseline` → `project_baselines`, `PortfolioDependency` → `portfolio_dependencies`, `TaskTemplate` → `task_templates`, `RecurringTaskRule` → `recurring_task_rules`, `TaskMention` → `task_mentions`, `TaskFile` → `task_files`, `NotificationPreference` → `notification_preferences`. `WorkspaceSearchResult` é resultado da RPC de busca. `MyWorkViewModel`, `ManagementViewModel`, `ManagementPersonWorkload`, `ScheduleRow`, `CompanyScheduleViewModel` e `BillingViewModel` alimentam as telas correspondentes. |
-| `BoardOperationsModels.cs` | `TaskFieldHistory` → `task_field_history`, `TaskApprovalStep` → `task_approval_steps`, `ApprovalDelegation` → `approval_delegations`, `TaskFieldMirror` → `task_field_mirrors`. `BoardOperationsViewModel`, `AutomationEditorViewModel` e `BoardImportPreviewViewModel` atendem operações, automação e prévia. |
+| `BoardOperationsModels.cs` | `TaskFieldHistory` → `task_field_history` e `TaskFieldMirror` → `task_field_mirrors`. `BoardOperationsViewModel`, `AutomationEditorViewModel` e `BoardImportPreviewViewModel` atendem operações, automação e prévia. |
 | `WorkspaceViewModels.cs` | `AdminViewModel`, `SettingsViewModel`, `ReportRow`, `ReportContributorRow`, `ReportsViewModel`, `ExecutiveMetric` e `ExecutiveViewModel` alimentam organização, perfil e relatórios. |
 | `EnterpriseViewModels.cs` | `EnterprisePlanningViewModel`, `PlanningBoardMetric`, `PerformancePersonMetric` e `ProjectFinancialMetric` representam indicadores do planejamento. |
 
@@ -77,21 +79,21 @@ O painel usa `ManagementViewModel` e `ManagementPersonWorkload` para os indicado
 | `wwwroot/js/board-operations.js` | Interações da tela de operações do projeto. |
 | `wwwroot/css/site.css` | Folha de estilos compartilhada carregada pelo layout, junto de Tailwind, Lucide e dos estilos do Frappe Gantt via CDN. |
 
-ActivitiesController, ActivityGrid, Views/Activities/Index.cshtml e wwwroot/js/activity-grid.js implementam a grade geral, o cadastro por competência e a edição de células.
+`wwwroot/lib/fullcalendar/` serve o calendário do Cronograma. `wwwroot/lib/echarts/` serve os gráficos da ocupação mensal em Gestão.
 
 `Views/Boards/_TableBoard.cshtml` usa `Activities/Save` para editar células da tabela do quadro. `BoardDetailsViewModel.Teams` recebe equipes acessíveis pela sessão em `BoardService`; `boards.js` mantém os filtros, apresenta erros e recarrega o quadro após salvar para sincronizar cartões, métricas e detalhes.
 
-Na versão local, as grades e o modal de detalhes exibem SLA para atividades classificadas como Suporte ou com SLA anterior; `PulseTask.SlaDueAtBrasilia` converte o vencimento de UTC para Brasília. A edição pela grade depende da migração de SLA ainda não instalada.
+As grades e o modal de detalhes exibem SLA para atividades classificadas como Suporte ou com SLA anterior. `PulseTask.SlaDueAtBrasilia` converte o vencimento de UTC para Brasília. As dependências de implantação estão em [Operação e validação](operacao.md#render).
 
-`Domain/SlaRules.cs` contém os cálculos portáveis de horário útil e níveis de alerta. A integração ao agendamento de produção e a migração do executor ainda não foram implementadas; o job instalado continua usando SQL.
+`Domain/SlaRules.cs` contém os cálculos portáveis de horário útil e níveis de alerta. O [guia de operação](operacao.md#render) documenta a configuração opcional do executor C#.
 
 `Domain/SlaAlertProcessor.cs` prepara em C# o destinatário e a chave de cada alerta, incluindo prazo, revisão e versão esperados. A RPC de gravação aplica o plano de forma atômica.
 
-`Services/SlaAlertRunner.cs` percorre candidatos por uma interface de persistência e executa os planos calculados em C#. Não há agendamento configurado; seus testes usam um armazenamento fictício.
+`Services/SlaAlertRunner.cs` percorre candidatos por uma interface de persistência e executa os planos calculados em C#. O endpoint interno e `SlaAlertBackgroundService` usam esse runner.
 
 `SupabaseSlaAlertStore` monta os candidatos e chama `apply_sla_alert_plan`. O adaptador lê `sla_due_at` do JSON original do PostgREST e envia o prazo em ISO 8601 com os microssegundos, para a RPC conferir o vencimento exato. O serviço em segundo plano aguarda implantação e validação no servidor próprio.
 
-Localmente, `SlaJobsController` protege a execução por `SlaJob:Token` e `.github/workflows/sla-alerts.yml` chama o endpoint com segredo próprio; o token, workflow e endpoint ainda não estão configurados/publicados. A chave de serviço permanece no servidor. A autenticação da chamada agendada é independente da sessão e do antiforgery dos formulários.
+`SlaJobsController` protege a execução por `SlaJob:Token` e `.github/workflows/sla-alerts.yml` define a chamada com segredo próprio. A chave de serviço fica no servidor. A autenticação da chamada agendada é independente da sessão e do antiforgery dos formulários.
 
 `SlaDeadlineService` calcula o vencimento em C# a partir dos feriados aplicáveis, usado pela grade e pela edição de detalhes. `update_task_with_sla_plan` aplica a edição e o prazo atomicamente. A RPC `apply_sla_deadline_plan`, usada por essa operação, está presente no Supabase PulseBoard.
 
@@ -109,7 +111,7 @@ WorkManagementService.Testing.cs valida o envio e o resultado de testes. Views/W
 
 `Domain/RecurringTaskPlanner.cs` decide a ocorrência, a próxima data e a etapa de tarefas recorrentes. `Services/RecurringTaskJob.cs` lista as regras elegíveis e envia planos transacionais ao Supabase. `Domain/BudgetAlertRules.cs` decide o limiar, a mensagem e a faixa de deduplicação do orçamento. `Services/BudgetAlertJob.cs` usa o agregado de custos históricos retornado pelo banco. Ambos são executados por `ScheduledOperationService` quando habilitados.
 
-`TaskTestingRules` valida o início da rodada e define o resultado do encerramento. `WorkManagementService.Testing.cs` e `WorkManagementService` enviam a versão da atividade junto com o plano. O Planejamento usa `PlanningRules.WouldCreatePortfolioCycle` sobre os vínculos visíveis à sessão.
+`TaskHandoffRules` escolhe a atribuição anterior, o modo do repasse e a etapa de origem de um teste. `TaskTestingRules` calcula o resultado e seu retorno. `WorkManagementService.Testing.cs` lê o histórico paginado pela sessão e envia os planos com a versão da atividade. O Planejamento usa `PlanningRules.WouldCreatePortfolioCycle` sobre os vínculos visíveis à sessão.
 
 Na edição de início e fim pela grade, `ActivityDateRules` converte a data civil de Brasília para UTC. `IActivityDateStore` define a gravação condicional e o retorno da versão da tarefa. `Services/SupabaseActivityDateStore.cs` implementa esse contrato com uma atualização da tabela `tasks` pela sessão do usuário.
 

@@ -34,8 +34,6 @@ public class WorkController : Controller
         int estimatedMinutes,
         string? notes,
         string? acceptanceCriteria,
-        bool requiresAcceptance,
-        Guid? acceptanceBy,
         bool sendForTesting = false)
     {
         try
@@ -45,7 +43,7 @@ public class WorkController : Controller
             else await _service.HandoffAsync(
                 taskId, toUserId, stage, handoffDueDate,
                 checked(Math.Max(0, estimatedHours) * 60 + Math.Clamp(estimatedMinutes, 0, 59)),
-                notes, acceptanceCriteria, requiresAcceptance, acceptanceBy);
+                notes, acceptanceCriteria);
             return Json(new { success = true });
         }
         catch (Exception exception)
